@@ -1,0 +1,14 @@
+.venv/
+__pycache__/
+*.pyc
+
+# Learned/generated state -- reproducible from data/incoming/, not source.
+data/incoming/*
+!data/incoming/.gitkeep
+data/processed/
+data/corpus.txt
+data/ingestion_state.sqlite3
+checkpoints/*.pt
+checkpoints/tokenizer.json
+grammar_db/*.sqlite3
+logs/*.jsonl
