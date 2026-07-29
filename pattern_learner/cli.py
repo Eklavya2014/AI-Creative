@@ -275,9 +275,14 @@ def cmd_status(args: argparse.Namespace) -> None:
         from pattern_learner.config import describe_data_budget
         from pattern_learner.tokenizer.tokenizer_wrapper import PatternTokenizer
 
+        from pattern_learner.training.dataset import _encode_in_chunks
+
         tokenizer = PatternTokenizer()
-        n_tokens = len(tokenizer.encode(CORPUS_FILE.read_text(encoding="utf-8"),
-                                         add_special_tokens=False))
+        # Chunked: encoding a multi-megabyte corpus in a single call can
+        # exhaust memory and get the process killed without a traceback.
+        n_tokens = len(_encode_in_chunks(
+            tokenizer, CORPUS_FILE.read_text(encoding="utf-8", errors="ignore")
+        ))
         # The model is always built with the tokenizer's actual vocabulary
         # (see trainer.load_or_init_model), which can differ from the
         # configured value. Reporting the configured one would understate

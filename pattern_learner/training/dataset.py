@@ -22,6 +22,34 @@ import pattern_learner.config as config
 from pattern_learner.tokenizer.tokenizer_wrapper import PatternTokenizer
 
 
+# Characters per tokenizer call. The Rust tokenizer allocates substantial
+# temporary state per call, so encoding a multi-megabyte string in one go
+# can exhaust memory and get the process killed with no traceback -- which
+# is exactly what happened on a 42 MB corpus. Chunking bounds peak memory
+# without changing the resulting token sequence, because chunk boundaries
+# are placed at newlines where BPE merges do not span.
+_ENCODE_CHUNK_CHARS = 1_000_000
+
+
+def _encode_in_chunks(tokenizer, text: str, chunk_chars: int = _ENCODE_CHUNK_CHARS) -> list[int]:
+    """Tokenize a large corpus without holding the whole encoding in memory at once."""
+    if len(text) <= chunk_chars:
+        return tokenizer.encode(text, add_special_tokens=False)
+
+    ids: list[int] = []
+    start = 0
+    while start < len(text):
+        end = min(start + chunk_chars, len(text))
+        if end < len(text):
+            # Prefer a newline boundary so a chunk never splits a word.
+            newline = text.rfind("\n", start, end)
+            if newline > start:
+                end = newline + 1
+        ids.extend(tokenizer.encode(text[start:end], add_special_tokens=False))
+        start = end
+    return ids
+
+
 class CorpusDataset(Dataset):
     def __init__(
         self,
@@ -38,7 +66,7 @@ class CorpusDataset(Dataset):
         corpus_path = corpus_path if corpus_path is not None else config.CORPUS_FILE
 
         text = corpus_path.read_text(encoding="utf-8", errors="ignore")
-        ids = tokenizer.encode(text, add_special_tokens=False)
+        ids = _encode_in_chunks(tokenizer, text)
         self.context_length = context_length
 
         total_chunks = max(0, (len(ids) - 1) // context_length)

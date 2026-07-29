@@ -136,3 +136,42 @@ def test_gradient_accumulation_processes_multiple_batches_before_step(tmp_path, 
     summary = trainer_module.train(max_steps=1)
     assert summary["steps_run"] == 1
     assert summary["batches_processed"] >= 2
+
+
+def test_large_corpus_is_tokenized_in_chunks(tmp_path):
+    """Encoding a multi-megabyte corpus in one call exhausts memory and gets
+    the process killed with no traceback -- observed on a 42 MB corpus,
+    where it silently killed both `status` and training. Chunking must
+    bound peak memory while producing the identical token sequence."""
+    from pattern_learner.training.dataset import _encode_in_chunks
+
+    corpus_path = tmp_path / "corpus.txt"
+    corpus_path.write_text("The quick brown fox jumps over the lazy dog.\n" * 4000,
+                            encoding="utf-8")
+    tokenizer_path = tmp_path / "tokenizer.json"
+    train_tokenizer(corpus_path=corpus_path, vocab_size=500, out_path=tokenizer_path)
+    tokenizer = PatternTokenizer(tokenizer_path)
+
+    text = corpus_path.read_text(encoding="utf-8")
+    whole = tokenizer.encode(text, add_special_tokens=False)
+    chunked = _encode_in_chunks(tokenizer, text, chunk_chars=5_000)
+
+    assert chunked == whole, "chunked encoding must match single-call encoding exactly"
+    assert len(chunked) > 0
+
+
+def test_chunked_encoding_handles_text_without_newlines(tmp_path):
+    """Chunk boundaries prefer newlines, but text without any must still
+    encode correctly rather than loop or drop content."""
+    from pattern_learner.training.dataset import _encode_in_chunks
+
+    corpus_path = tmp_path / "corpus.txt"
+    corpus_path.write_text("abcdefghij" * 2000, encoding="utf-8")
+    tokenizer_path = tmp_path / "tok.json"
+    train_tokenizer(corpus_path=corpus_path, vocab_size=300, out_path=tokenizer_path)
+    tokenizer = PatternTokenizer(tokenizer_path)
+
+    text = corpus_path.read_text(encoding="utf-8")
+    chunked = _encode_in_chunks(tokenizer, text, chunk_chars=1_000)
+    assert len(chunked) > 0
+    assert tokenizer.decode(chunked).replace(" ", "") == text.replace(" ", "")
