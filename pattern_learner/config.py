@@ -156,7 +156,11 @@ class ModelConfig:
 
 @dataclass
 class TrainingConfig:
-    batch_size: int = 32
+    # Tokens/second is roughly flat across batch sizes on CPU, so a smaller
+    # batch buys many more optimizer steps per hour -- which is what drives
+    # convergence here. Measured on 2 cores at context 256: bs=8 gives
+    # 0.60s/step, bs=32 gives 2.58s/step for the same throughput.
+    batch_size: int = 8
     learning_rate: float = 3e-4
     weight_decay: float = 0.01
     warmup_steps: int = 200
@@ -167,7 +171,7 @@ class TrainingConfig:
     # than the run length means neither ever fires: the previous settings
     # (200 steps, checkpoint every 2000) logged val_loss=None forever and
     # silently disabled early stopping.
-    checkpoint_every: int = 500
+    checkpoint_every: int = 250
     seed: int = 1337
     # Stop when held-out loss stops improving. Without this, extra steps on
     # a small corpus actively make generation worse: training loss keeps

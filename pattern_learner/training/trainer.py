@@ -181,6 +181,14 @@ def train(max_steps: int | None = None, val_fraction: float = 0.1) -> dict:
 
     if torch.cuda.is_available():
         torch.backends.cudnn.benchmark = True
+    elif device_type == "cpu":
+        # PyTorch defaults to a single thread in some container environments,
+        # which halves throughput on a 2-core box for no reason. Use every
+        # core unless the caller has already chosen a thread count.
+        cores = os.cpu_count() or 1
+        if torch.get_num_threads() < cores and "OMP_NUM_THREADS" not in os.environ:
+            torch.set_num_threads(cores)
+            logger.info("using %d CPU threads for training", cores)
     else:
         try:
             torch.set_num_threads(max(1, min(4, os.cpu_count() or 1)))
