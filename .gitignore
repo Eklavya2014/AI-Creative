@@ -16,3 +16,5 @@ grammar_db/*.sqlite3-shm
 knowledge_db/
 logs/*.jsonl
 logs/*.log
+grammar_db/*.sqlite3-journal
+knowledge_db/*.sqlite3-journal
