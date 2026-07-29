@@ -75,18 +75,22 @@ class ModelConfig:
     layers and 4 heads. `validate()` below enforces that floor rather than
     letting a too-small config train for hours and produce noise.
     """
-    # These sit deliberately at the capacity floor enforced by validate().
-    # On a ~2.5M-token corpus there is a genuine tension: below d_model=128
-    # the model cannot form words at all, while above it there are far more
-    # parameters than training tokens. Sitting at the floor buys the best
-    # tokens-per-parameter ratio that still produces real words, and dropout
-    # carries the rest of the regularization load.
+    # Sized against a ~6.5M-token corpus. d_model was doubled from 128 to
+    # 256 only once the corpus could support it: at 2.5M tokens the same
+    # change would have dropped the ratio to 0.55 tokens/parameter, worse
+    # than the 1.50 it replaced. At 6.5M tokens it lands at ~1.45, so the
+    # extra width buys representational capacity instead of memorization.
+    #
+    # Doubling d_model doubles the embedding table and quadruples the
+    # attention matrices, so n_heads and d_ff scale with it to keep the
+    # head dimension (d_model / n_heads = 32) and the feed-forward ratio
+    # (d_ff = 4 * d_model) at their usual proportions.
     vocab_size: int = 8000          # must match the trained BPE tokenizer
     context_length: int = 256       # max tokens of self-attention context
-    d_model: int = 128              # embedding / residual stream width
+    d_model: int = 256              # embedding / residual stream width
     n_layers: int = 3               # number of transformer blocks
-    n_heads: int = 4                # self-attention heads (d_model must divide evenly)
-    d_ff: int = 512                 # feed-forward inner dimension
+    n_heads: int = 8                # self-attention heads (d_model must divide evenly)
+    d_ff: int = 1024                # feed-forward inner dimension
     dropout: float = 0.1            # tie_weights + dropout are the main regularizers
     tie_weights: bool = True        # tie input embedding and output projection
 
