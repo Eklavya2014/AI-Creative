@@ -27,6 +27,10 @@ import sys
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(name)s] %(levelname)s %(message)s")
 
+# Upper bound on a single training run. Generous for real use (weeks of CPU
+# time) while still catching values that disable learning-rate decay.
+MAX_REASONABLE_STEPS = 1_000_000
+
 
 def cmd_ingest(args: argparse.Namespace) -> None:
     from pattern_learner.config import INCOMING_DIR
@@ -61,6 +65,26 @@ def cmd_train_tokenizer(args: argparse.Namespace) -> None:
 
 def cmd_train(args: argparse.Namespace) -> None:
     from pattern_learner.training.trainer import train
+
+    # An enormous --steps value does not mean "train indefinitely"; it
+    # silently disables learning-rate decay. The cosine schedule spans
+    # max_steps, so a horizon of billions keeps the rate pinned at its peak
+    # for the entire practical run -- the exact condition that produced a
+    # loss stuck near 5.5 and unreadable output. Prefer repeated finite
+    # runs: training resumes from the checkpoint each time.
+    if args.steps is not None and args.steps > MAX_REASONABLE_STEPS:
+        print(
+            f"--steps {args.steps:,} is not a usable training length.\n"
+            f"The learning rate decays over the length of the run, so a horizon this\n"
+            f"large keeps it pinned at its starting value and the model never converges.\n"
+            f"At roughly 0.6s/step it would also take "
+            f"{args.steps * 0.6 / 86400 / 365:,.0f} years.\n\n"
+            f"Use a finite length (e.g. --steps 4000) and re-run to continue; each run\n"
+            f"resumes from the last checkpoint.",
+            file=sys.stderr,
+        )
+        sys.exit(2)
+
     summary = train(max_steps=args.steps)
     print("Training run complete:")
     for k, v in summary.items():

@@ -108,6 +108,43 @@ def test_checkpoint_interval_allows_validation_to_run():
     )
 
 
+def test_absurd_step_count_is_rejected_by_the_cli():
+    """`--steps 250000000000` does not mean "train indefinitely" -- the
+    cosine schedule spans max_steps, so a horizon that large pins the
+    learning rate at its peak forever, which is the condition that left
+    loss flat near 5.5. The CLI must refuse it rather than start a run that
+    cannot converge."""
+    import pattern_learner.cli as cli
+
+    assert cli.MAX_REASONABLE_STEPS < 250_000_000_000
+
+    parser = cli.build_parser()
+    args = parser.parse_args(["train", "--steps", "250000000000"])
+    with pytest.raises(SystemExit) as exc:
+        cli.cmd_train(args)
+    assert exc.value.code == 2
+
+
+def test_reasonable_step_count_passes_the_guard():
+    """The guard must not obstruct ordinary training lengths."""
+    import pattern_learner.cli as cli
+
+    parser = cli.build_parser()
+    for steps in (250, 4000, 50_000):
+        args = parser.parse_args(["train", "--steps", str(steps)])
+        assert args.steps <= cli.MAX_REASONABLE_STEPS
+
+
+def test_lr_stays_pinned_when_horizon_is_absurd():
+    """Demonstrates the failure the guard prevents: across a practical
+    number of steps, an enormous horizon leaves the rate at its peak."""
+    base = 3e-4
+    for step in (1_000, 100_000, 1_000_000):
+        assert _lr_at_step(step, base, 200, 250_000_000_000) == pytest.approx(base, rel=1e-6)
+    # A finite horizon decays as intended.
+    assert _lr_at_step(3_999, base, 200, 4_000) < base * 0.01
+
+
 def test_flat_loss_near_uniform_would_be_detectable():
     """Sanity anchor for interpreting loss values: a model emitting near-random
     tokens over an 8000-token vocabulary sits near ln(8000)."""
