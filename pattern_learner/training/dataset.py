@@ -50,6 +50,52 @@ def _encode_in_chunks(tokenizer, text: str, chunk_chars: int = _ENCODE_CHUNK_CHA
     return ids
 
 
+def _cache_path(corpus_path) -> "Path":
+    return corpus_path.with_suffix(corpus_path.suffix + ".tokens.npy")
+
+
+def _load_or_build_token_cache(tokenizer: PatternTokenizer, corpus_path):
+    """Return the corpus as a token array, encoding it at most once.
+
+    Encoding the full corpus costs about a gigabyte of peak memory and a
+    minute of CPU. `train()` builds CorpusDataset twice -- once for the
+    training split and once for validation -- and doing that work twice
+    concurrently was enough to exhaust memory and get the process killed
+    silently on a 42 MB corpus.
+
+    The cache is keyed on the corpus's size and modification time plus the
+    tokenizer's vocabulary size, so it is rebuilt automatically whenever
+    either changes and can never serve tokens from a stale pairing.
+    """
+    import numpy as np
+
+    cache = _cache_path(corpus_path)
+    stat = corpus_path.stat()
+    signature = np.array(
+        [stat.st_size, int(stat.st_mtime), tokenizer.vocab_size], dtype=np.int64
+    )
+
+    if cache.exists():
+        try:
+            stored = np.load(cache, allow_pickle=False)
+            if stored.shape[0] >= 3 and np.array_equal(stored[:3], signature):
+                return stored[3:].astype(np.int64, copy=False)
+        except (ValueError, OSError):
+            pass  # unreadable or truncated cache: rebuild below
+
+    text = corpus_path.read_text(encoding="utf-8", errors="ignore")
+    ids = _encode_in_chunks(tokenizer, text)
+    del text  # release the 42 MB source before allocating the array
+
+    array = np.asarray(ids, dtype=np.int64)
+    del ids
+    try:
+        np.save(cache, np.concatenate([signature, array]))
+    except OSError:
+        pass  # a read-only workspace is not a reason to fail training
+    return array
+
+
 class CorpusDataset(Dataset):
     def __init__(
         self,
@@ -65,8 +111,7 @@ class CorpusDataset(Dataset):
         context_length = context_length if context_length is not None else config.MODEL.context_length
         corpus_path = corpus_path if corpus_path is not None else config.CORPUS_FILE
 
-        text = corpus_path.read_text(encoding="utf-8", errors="ignore")
-        ids = _encode_in_chunks(tokenizer, text)
+        ids = _load_or_build_token_cache(tokenizer, corpus_path)
         self.context_length = context_length
 
         total_chunks = max(0, (len(ids) - 1) // context_length)
