@@ -1,20 +1,9 @@
+# Virtual environment
 .venv/
-__pycache__/
-*.pyc
 
-# Learned/generated state -- reproducible from data/incoming/, not source.
-data/incoming/*
-!data/incoming/.gitkeep
-data/processed/
-data/corpus.txt
-data/ingestion_state.sqlite3
-checkpoints/*.pt
-checkpoints/tokenizer.json
-grammar_db/*.sqlite3
-grammar_db/*.sqlite3-wal
-grammar_db/*.sqlite3-shm
-knowledge_db/
-logs/*.jsonl
-logs/*.log
-grammar_db/*.sqlite3-journal
-knowledge_db/*.sqlite3-journal
+# Python cache
+__pycache__/
+*.py[cod]
+
+# macOS
+.DS_Store
