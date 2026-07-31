@@ -74,6 +74,34 @@ def _load_state_dict_with_vocab_adaptation(model: PatternLearnerTransformer,
     model.load_state_dict(adapted_state, strict=False)
 
 
+def _param_groups(model: PatternLearnerTransformer, weight_decay: float) -> list[dict]:
+    """Split parameters into decayed and non-decayed groups.
+
+    Applying weight decay to every parameter (the previous behaviour) is a
+    real error, not a stylistic one. LayerNorm gains and biases are not
+    weights in a linear map -- decaying a LayerNorm gain toward zero shrinks
+    the normalized activations it is supposed to rescale, fighting the very
+    normalization that keeps the residual stream stable. Every reference
+    implementation (GPT-2, GPT-3, LLaMA, Mistral, Qwen, Gemma) excludes
+    them, along with embeddings in most cases.
+
+    Decay applies to matrices that participate in matrix multiplications
+    (>= 2 dimensions); gains, biases and other 1-D tensors are exempt.
+    """
+    decay, no_decay = [], []
+    for name, param in model.named_parameters():
+        if not param.requires_grad:
+            continue
+        if param.dim() >= 2:
+            decay.append(param)
+        else:
+            no_decay.append(param)
+    return [
+        {"params": decay, "weight_decay": weight_decay},
+        {"params": no_decay, "weight_decay": 0.0},
+    ]
+
+
 def load_or_init_model(tokenizer: PatternTokenizer, checkpoint_path: Path | None = None
                         ) -> tuple[PatternLearnerTransformer, int]:
     checkpoint_path = checkpoint_path if checkpoint_path is not None else config.MODEL_CHECKPOINT
@@ -122,16 +150,56 @@ def save_checkpoint(model: PatternLearnerTransformer, optimizer: torch.optim.Opt
                      step: int, checkpoint_path: Path | None = None) -> None:
     checkpoint_path = checkpoint_path if checkpoint_path is not None else config.MODEL_CHECKPOINT
     checkpoint_path.parent.mkdir(parents=True, exist_ok=True)
-    torch.save(
-        {
-            "model_state": model.state_dict(),
-            "optimizer_state": optimizer.state_dict(),
-            "step": step,
-            "vocab_size": model.cfg.vocab_size,
-            "config": model.cfg.__dict__,
-        },
-        checkpoint_path,
-    )
+    # A directly-written checkpoint can be truncated if the process is
+    # interrupted or the machine loses power.  A corrupt latest checkpoint
+    # previously looked like a fresh run, which is indistinguishable from
+    # the learner forgetting everything.  Write beside it and atomically
+    # replace only after torch has finished serializing.
+    temporary_path = checkpoint_path.with_name(checkpoint_path.name + ".tmp")
+    try:
+        torch.save(
+            {
+                "model_state": model.state_dict(),
+                "optimizer_state": optimizer.state_dict(),
+                "step": step,
+                "vocab_size": model.cfg.vocab_size,
+                "config": model.cfg.__dict__,
+            },
+            temporary_path,
+        )
+        os.replace(temporary_path, checkpoint_path)
+    finally:
+        if temporary_path.exists():
+            temporary_path.unlink(missing_ok=True)
+
+
+def _restore_optimizer_state(optimizer: torch.optim.Optimizer, checkpoint_path: Path,
+                             expected_step: int) -> bool:
+    """Restore Adam moments when the model checkpoint is compatible.
+
+    Loading weights without Adam's moving averages is only a warm start, not
+    a genuine resumed training run.  This helper intentionally fails closed:
+    a tokenizer vocabulary change can adapt model weights, but its optimizer
+    tensors no longer have the right shapes and must be reinitialized.
+    """
+    if expected_step <= 0 or not checkpoint_path.exists():
+        return False
+    try:
+        checkpoint = torch.load(checkpoint_path, map_location=config.DEVICE)
+        optimizer_state = checkpoint.get("optimizer_state")
+        if not optimizer_state:
+            return False
+        optimizer.load_state_dict(optimizer_state)
+        logger.info("resumed optimizer state from %s at step %d", checkpoint_path, expected_step)
+        return True
+    except (RuntimeError, ValueError, KeyError) as exc:
+        logger.warning("could not resume optimizer state from %s (%s); using fresh optimizer", checkpoint_path, exc)
+        return False
+
+
+def _best_checkpoint_path(checkpoint_path: Path | None = None) -> Path:
+    checkpoint_path = checkpoint_path if checkpoint_path is not None else config.MODEL_CHECKPOINT
+    return checkpoint_path.with_name(checkpoint_path.stem + ".best" + checkpoint_path.suffix)
 
 
 def _log(record: dict) -> None:
@@ -167,6 +235,84 @@ def evaluate(model: PatternLearnerTransformer, dataset: CorpusDataset,
         count += 1
     model.train()
     return total / count if count else None
+
+
+def _sample_copy_rate(model: PatternLearnerTransformer, tokenizer: PatternTokenizer,
+                       corpus_index, prompt: str, seed: int) -> tuple[str, float]:
+    """Generate a short completion and measure how much of it is copied
+    verbatim from the training corpus.
+
+    Validation loss only tells you the model still predicts held-out text
+    well; it says nothing about whether generation itself has degenerated
+    into reciting the corpus, which is the failure mode this project's own
+    novelty tooling (novelty.py) exists to catch. Sampling it here, at
+    checkpoint time, turns memorization from something checked after the
+    fact with a separate `cli novelty` run into a signal visible during
+    training itself.
+    """
+    from pattern_learner.inference.generate import generate
+    from pattern_learner.novelty import measure_novelty
+
+    completion = generate(model, tokenizer, prompt, max_new_tokens=60,
+                           temperature=0.8, seed=seed)
+    report = measure_novelty(completion, corpus_index)
+    return completion, report.copy_rate
+
+
+def _checkpoint_and_eval(
+    *, model, optimizer, step, losses, val_dataset, effective_batch_size,
+    lr, t0, train_cfg, tokenizer, corpus_index, sample_prompt,
+    best_val, evals_without_improvement, stopped_early,
+) -> tuple[float, int, bool]:
+    """Save a checkpoint, run validation + a memorization/quality sample,
+    log it, and update early-stopping state. Called from both the
+    in-loop and end-of-loop optimizer-step sites so the two never drift
+    out of sync with each other.
+    """
+    save_checkpoint(model, optimizer, step)
+    recent = sum(losses[-50:]) / len(losses[-50:])
+    val_loss = evaluate(model, val_dataset, effective_batch_size) if val_dataset else None
+
+    record = {"step": step, "loss": recent, "val_loss": val_loss,
+              "lr": lr, "elapsed_s": time.time() - t0}
+    msg = f"step {step}: train loss {recent:.4f}"
+    if val_loss is not None:
+        msg += f", val loss {val_loss:.4f} (val ppl {math.exp(val_loss):.1f})"
+
+    if corpus_index is not None and train_cfg.quality_sample_every:
+        sample, copy_rate = _sample_copy_rate(model, tokenizer, corpus_index,
+                                               sample_prompt, seed=step)
+        record["sample"] = sample
+        record["sample_copy_rate"] = copy_rate
+        msg += f", copy_rate {copy_rate:.0%}"
+
+    _log(record)
+    logger.info(msg)
+
+    # Track the best checkpoint separately from the most recent one. Loss
+    # only improves monotonically in expectation, not in practice on a
+    # noisy small-batch CPU run, and once the corpus is under-fed relative
+    # to the model (see config.describe_data_budget), late steps trade
+    # generalization for memorization even while some loss metric still
+    # inches down. "Most recently saved" and "best so far" are not
+    # guaranteed to be the same checkpoint, so keep both.
+    score = val_loss if val_loss is not None else recent
+    if score < best_val - 1e-4:
+        best_val = score
+        evals_without_improvement = 0
+        save_checkpoint(model, optimizer, step, checkpoint_path=_best_checkpoint_path())
+    elif val_loss is not None and train_cfg.early_stopping:
+        evals_without_improvement += 1
+        if evals_without_improvement >= train_cfg.early_stopping_patience:
+            logger.info(
+                "early stop at step %d: validation loss has not improved "
+                "in %d evaluations (best %.4f). Continuing would trade "
+                "generalization for memorization.",
+                step, evals_without_improvement, best_val,
+            )
+            stopped_early = True
+
+    return best_val, evals_without_improvement, stopped_early
 
 
 def train(max_steps: int | None = None, val_fraction: float = 0.1) -> dict:
@@ -207,8 +353,6 @@ def train(max_steps: int | None = None, val_fraction: float = 0.1) -> dict:
     except ValueError:
         dataset = CorpusDataset(tokenizer, split="all")
         val_dataset = None
-    if str(device).startswith("cpu"):
-        val_dataset = None
     # On a small/early corpus, len(dataset) can be smaller than the
     # configured batch size. drop_last=True combined with batch_size >
     # len(dataset) would silently yield zero batches per epoch and spin the
@@ -225,8 +369,13 @@ def train(max_steps: int | None = None, val_fraction: float = 0.1) -> dict:
     )
 
     model, start_step = load_or_init_model(tokenizer)
-    optimizer = torch.optim.AdamW(model.parameters(), lr=train_cfg.learning_rate,
-                                   weight_decay=train_cfg.weight_decay)
+    optimizer = torch.optim.AdamW(
+        _param_groups(model, train_cfg.weight_decay),
+        lr=train_cfg.learning_rate,
+        betas=(0.9, 0.95),   # GPT-3/LLaMA/Mistral value; PyTorch defaults to 0.999
+        eps=1e-8,
+    )
+    _restore_optimizer_state(optimizer, config.MODEL_CHECKPOINT, start_step)
 
     max_steps = max_steps or train_cfg.max_steps_per_run
     accum_steps = max(1, int(train_cfg.gradient_accumulation_steps))
@@ -238,12 +387,86 @@ def train(max_steps: int | None = None, val_fraction: float = 0.1) -> dict:
     losses = []
     t0 = time.time()
 
+    # A corpus index for the optional copy-rate sample logged at checkpoints.
+    # (see _sample_copy_rate). Built once, reused every checkpoint --
+    # rebuilding it per-checkpoint would mean re-indexing the whole corpus
+    # every `checkpoint_every` steps. Skipped when the corpus is too small
+    # for CorpusIndex to be meaningful (mirrors the val_dataset fallback
+    # above) or if novelty measurement fails for any reason -- a broken
+    # quality sample must never take down the training run itself.
+    corpus_index = None
+    sample_prompt = "The"
+    if train_cfg.quality_sample_every:
+        try:
+            from pattern_learner.novelty import CorpusIndex
+            corpus_index = CorpusIndex(config.CORPUS_FILE.read_text(encoding="utf-8", errors="ignore"))
+        except Exception:
+            logger.warning("could not build corpus index for copy-rate sampling; skipping", exc_info=True)
+
     optimizer_updates = 0
     batches_processed = 0
     micro_batches = 0
     best_val = float("inf")
     evals_without_improvement = 0
     stopped_early = False
+
+    def optimizer_step() -> None:
+        if scaler is not None:
+            scaler.unscale_(optimizer)
+            torch.nn.utils.clip_grad_norm_(model.parameters(), train_cfg.grad_clip)
+            scaler.step(optimizer)
+            scaler.update()
+        else:
+            torch.nn.utils.clip_grad_norm_(model.parameters(), train_cfg.grad_clip)
+            optimizer.step()
+        optimizer.zero_grad(set_to_none=True)
+
+    def maybe_checkpoint(lr: float) -> None:
+        nonlocal best_val, evals_without_improvement, stopped_early
+        if step % train_cfg.checkpoint_every == 0 and losses:
+            best_val, evals_without_improvement, stopped_early = _checkpoint_and_eval(
+                model=model, optimizer=optimizer, step=step, losses=losses,
+                val_dataset=val_dataset, effective_batch_size=effective_batch_size,
+                lr=lr, t0=t0, train_cfg=train_cfg, tokenizer=tokenizer,
+                corpus_index=(
+                    corpus_index if train_cfg.quality_sample_every
+                    and step % train_cfg.quality_sample_every == 0 else None
+                ),
+                sample_prompt=sample_prompt,
+                best_val=best_val, evals_without_improvement=evals_without_improvement,
+                stopped_early=stopped_early,
+            )
+        elif step % train_cfg.save_every == 0:
+            save_checkpoint(model, optimizer, step)
+            logger.info("saved resumable checkpoint at step %d", step)
+
+    # A lightweight heartbeat, separate from maybe_checkpoint above. Full
+    # checkpointing runs validation and a copy-rate sample, which is too
+    # expensive to do often; but with no output at all between checkpoints, a
+    # slow CPU run (a few seconds per optimizer step is normal for this
+    # project's model sizes) looks identical to a hang. This logs just the
+    # loss and rate, cheaply, every `heartbeat_every` steps.
+    heartbeat_every = max(1, min(train_cfg.checkpoint_every, 20))
+    last_heartbeat_t = t0
+    last_heartbeat_step = start_step
+
+    def maybe_heartbeat() -> None:
+        nonlocal last_heartbeat_t, last_heartbeat_step
+        if step % heartbeat_every != 0 or step == last_heartbeat_step:
+            return
+        now = time.time()
+        recent = sum(losses[-heartbeat_every:]) / len(losses[-heartbeat_every:])
+        steps_done = step - last_heartbeat_step
+        rate = steps_done / (now - last_heartbeat_t) if now > last_heartbeat_t else 0.0
+        remaining = max_steps - optimizer_updates
+        eta_min = remaining / rate / 60 if rate > 0 else float("inf")
+        eta_str = f"{eta_min:.1f} min" if eta_min != float("inf") else "?"
+        logger.info(
+            "step %d/%d: loss %.4f  (%.2f steps/s, ~%s remaining)",
+            step, start_step + max_steps, recent, rate, eta_str,
+        )
+        last_heartbeat_t = now
+        last_heartbeat_step = step
 
     while optimizer_updates < max_steps and not stopped_early:
         for x, y in loader:
@@ -274,15 +497,7 @@ def train(max_steps: int | None = None, val_fraction: float = 0.1) -> dict:
             micro_batches += 1
             batches_processed += 1
             if micro_batches % accum_steps == 0:
-                if scaler is not None:
-                    scaler.unscale_(optimizer)
-                    torch.nn.utils.clip_grad_norm_(model.parameters(), train_cfg.grad_clip)
-                    scaler.step(optimizer)
-                    scaler.update()
-                else:
-                    torch.nn.utils.clip_grad_norm_(model.parameters(), train_cfg.grad_clip)
-                    optimizer.step()
-                optimizer.zero_grad(set_to_none=True)
+                optimizer_step()
                 micro_batches = 0
                 losses.append(loss.item())
                 optimizer_updates += 1
@@ -292,77 +507,17 @@ def train(max_steps: int | None = None, val_fraction: float = 0.1) -> dict:
                 # `step` only advances here, so testing it once per micro
                 # batch would fire repeatedly for the same step whenever
                 # gradient accumulation is enabled.
-                if step % train_cfg.checkpoint_every == 0 and losses:
-                    save_checkpoint(model, optimizer, step)
-                    recent = sum(losses[-50:]) / len(losses[-50:])
-                    val_loss = evaluate(model, val_dataset, effective_batch_size) if val_dataset else None
-                    _log({"step": step, "loss": recent, "val_loss": val_loss,
-                          "lr": lr, "elapsed_s": time.time() - t0})
-                    msg = f"step {step}: train loss {recent:.4f}"
-                    if val_loss is not None:
-                        msg += f", val loss {val_loss:.4f} (val ppl {math.exp(val_loss):.1f})"
-                    logger.info(msg)
-
-                    # Early stopping on held-out loss. Training loss keeps
-                    # falling long after the model has stopped learning
-                    # language and started reciting the corpus; validation
-                    # loss is what actually turns around at that point, so
-                    # it is the signal worth stopping on.
-                    if val_loss is not None and train_cfg.early_stopping:
-                        if val_loss < best_val - 1e-4:
-                            best_val = val_loss
-                            evals_without_improvement = 0
-                        else:
-                            evals_without_improvement += 1
-                            if evals_without_improvement >= train_cfg.early_stopping_patience:
-                                logger.info(
-                                    "early stop at step %d: validation loss has not improved "
-                                    "in %d evaluations (best %.4f). Continuing would trade "
-                                    "generalization for memorization.",
-                                    step, evals_without_improvement, best_val,
-                                )
-                                stopped_early = True
+                maybe_checkpoint(lr)
+                maybe_heartbeat()
 
         if micro_batches > 0 and optimizer_updates < max_steps and not stopped_early:
-            if scaler is not None:
-                scaler.unscale_(optimizer)
-                torch.nn.utils.clip_grad_norm_(model.parameters(), train_cfg.grad_clip)
-                scaler.step(optimizer)
-                scaler.update()
-            else:
-                torch.nn.utils.clip_grad_norm_(model.parameters(), train_cfg.grad_clip)
-                optimizer.step()
-            optimizer.zero_grad(set_to_none=True)
+            optimizer_step()
             micro_batches = 0
             losses.append(loss.item())
             optimizer_updates += 1
             step += 1
-
-            if step % train_cfg.checkpoint_every == 0 and losses:
-                save_checkpoint(model, optimizer, step)
-                recent = sum(losses[-50:]) / len(losses[-50:])
-                val_loss = evaluate(model, val_dataset, effective_batch_size) if val_dataset else None
-                _log({"step": step, "loss": recent, "val_loss": val_loss,
-                      "lr": lr, "elapsed_s": time.time() - t0})
-                msg = f"step {step}: train loss {recent:.4f}"
-                if val_loss is not None:
-                    msg += f", val loss {val_loss:.4f} (val ppl {math.exp(val_loss):.1f})"
-                logger.info(msg)
-
-                if val_loss is not None and train_cfg.early_stopping:
-                    if val_loss < best_val - 1e-4:
-                        best_val = val_loss
-                        evals_without_improvement = 0
-                    else:
-                        evals_without_improvement += 1
-                        if evals_without_improvement >= train_cfg.early_stopping_patience:
-                            logger.info(
-                                "early stop at step %d: validation loss has not improved "
-                                "in %d evaluations (best %.4f). Continuing would trade "
-                                "generalization for memorization.",
-                                step, evals_without_improvement, best_val,
-                            )
-                            stopped_early = True
+            maybe_checkpoint(lr)
+            maybe_heartbeat()
 
     save_checkpoint(model, optimizer, step)
     final_loss = sum(losses[-50:]) / len(losses[-50:]) if losses else None

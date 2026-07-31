@@ -101,6 +101,20 @@ class MultiHeadSelfAttention(nn.Module):
 
         t_k = k.size(2)
 
+        # Use PyTorch's fused scaled-dot-product kernel in the normal
+        # training path.  Besides avoiding several large intermediate Python
+        # operations, it lets PyTorch select its best CPU/CUDA implementation.
+        # We deliberately retain the explicit path for inspection and cached
+        # generation, where callers need the attention matrix or the causal
+        # diagonal is offset by the existing KV cache.
+        if kv_cache is None and not store_attn:
+            dropout_p = self.attn_dropout.p if self.training else 0.0
+            out = F.scaled_dot_product_attention(
+                q, k, v, attn_mask=None, dropout_p=dropout_p, is_causal=True,
+            )
+            out = self._merge_heads(out)
+            return self.resid_dropout(self.out_proj(out))
+
         # Scaled dot-product attention scores: Query . Key^T / sqrt(head_dim).
         # The sqrt(head_dim) scaling keeps the dot-product magnitude roughly
         # independent of head_dim, which otherwise pushes softmax into a

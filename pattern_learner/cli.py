@@ -6,6 +6,7 @@ Learning from documents:
     python -m pattern_learner.cli watch                  # keep watching the folder and learning
     python -m pattern_learner.cli train-tokenizer        # (re)train the BPE tokenizer
     python -m pattern_learner.cli train --steps 2000     # run/continue a training pass
+    python -m pattern_learner.cli suggest-config          # right-size the model to the corpus
 
 Using what it learned:
     python -m pattern_learner.cli generate "prompt..."   # sample text from the model
@@ -32,18 +33,76 @@ logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(name)s] %(levelna
 MAX_REASONABLE_STEPS = 1_000_000
 
 
-def cmd_ingest(args: argparse.Namespace) -> None:
-    from pattern_learner.config import INCOMING_DIR
-    from pattern_learner.ingestion.pipeline import ingest_folder
+def _resolve_checkpoint(which: str):
+    """Pick the checkpoint file `generate`/`check`/`novelty` should load.
 
-    results = ingest_folder(INCOMING_DIR)
+    `train()` now keeps two checkpoints: the most recent step, and a
+    separate "best" one saved only when validation loss (or training loss,
+    on a corpus too small to hold out a validation split) improves. They
+    are not guaranteed to be the same file -- a run can continue past its
+    optimum even with early stopping enabled, e.g. if it's stopped early
+    by --steps before patience is exhausted, or patience is too lenient
+    for a given corpus size. Defaulting to "best" when it exists means the
+    common case (inspect what the model can do) surfaces the best version
+    of it rather than whatever the training loop happened to land on last.
+    """
+    from pattern_learner.config import MODEL_CHECKPOINT
+    from pattern_learner.training.trainer import _best_checkpoint_path
+
+    best = _best_checkpoint_path(MODEL_CHECKPOINT)
+    if which == "best":
+        return best if best.exists() else MODEL_CHECKPOINT
+    return MODEL_CHECKPOINT
+
+
+def cmd_ingest(args: argparse.Namespace) -> None:
+    import time
+
+    from pattern_learner.config import INCOMING_DIR
+    from pattern_learner.ingestion.pipeline import discover_files, ingest_folder
+
+    # spaCy's dependency parser is the dominant cost here, and parsing a
+    # large corpus takes minutes to tens of minutes on CPU -- with no
+    # feedback until the very end, that reads as a hang rather than
+    # progress. Print a line per file (skipped files are silent since they
+    # cost nothing) with a running rate/ETA estimate.
+    #
+    # ETA is based on bytes processed, not file count: this corpus mixes
+    # dozens of multi-megabyte Gutenberg books with hundreds of small
+    # Wikipedia articles, so "files remaining" swings wildly (a single
+    # 3 MB book can take longer than 50 short articles) while "bytes
+    # remaining" tracks actual parse work much more evenly.
+    all_files = discover_files(INCOMING_DIR)
+    file_sizes = {p: p.stat().st_size for p in all_files}
+    total_bytes = sum(file_sizes.values())
+
+    start = time.time()
+    new_count = 0
+    bytes_done = 0
+
+    def _on_progress(index, total, path, result):
+        nonlocal new_count, bytes_done
+        bytes_done += file_sizes.get(path, 0)
+        if result.skipped:
+            return
+        new_count += 1
+        elapsed = time.time() - start
+        byte_rate = bytes_done / elapsed if elapsed > 0 else 0
+        remaining_bytes = total_bytes - bytes_done
+        eta = remaining_bytes / byte_rate if byte_rate > 0 else float("inf")
+        status = f"error: {result.error}" if result.error else f"{result.chars_added:,} chars"
+        eta_str = f"{eta/60:.1f} min" if eta != float("inf") else "?"
+        pct = 100 * bytes_done / total_bytes if total_bytes else 100
+        print(f"  [{index}/{total}, {pct:.0f}% of corpus bytes] {path.name}  ({status})  "
+              f"-- {byte_rate/1e6:.2f} MB/s, ~{eta_str} remaining", flush=True)
+
+    results = ingest_folder(INCOMING_DIR, progress_callback=_on_progress)
     new = [r for r in results if not r.skipped and r.error is None]
     skipped = [r for r in results if r.skipped]
     errored = [r for r in results if r.error]
-    print(f"Ingested {len(new)} new file(s), skipped {len(skipped)} already-known, "
-          f"{len(errored)} error(s).")
-    for r in new:
-        print(f"  + {r.path.name}  ({r.chars_added:,} chars)")
+    elapsed = time.time() - start
+    print(f"\nIngested {len(new)} new file(s), skipped {len(skipped)} already-known, "
+          f"{len(errored)} error(s) in {elapsed/60:.1f} min.")
     for r in errored:
         print(f"  ! {r.path.name}: {r.error}")
 
@@ -77,14 +136,18 @@ def cmd_train(args: argparse.Namespace) -> None:
             f"--steps {args.steps:,} is not a usable training length.\n"
             f"The learning rate decays over the length of the run, so a horizon this\n"
             f"large keeps it pinned at its starting value and the model never converges.\n"
-            f"At roughly 0.6s/step it would also take "
-            f"{args.steps * 0.6 / 86400 / 365:,.0f} years.\n\n"
+            f"It would also take vastly longer than any practical CPU run -- per-step\n"
+            f"time depends on the current model size (see `status`), but even at a few\n"
+            f"steps per second this is years of wall-clock time.\n\n"
             f"Use a finite length (e.g. --steps 4000) and re-run to continue; each run\n"
             f"resumes from the last checkpoint.",
             file=sys.stderr,
         )
         sys.exit(2)
 
+    print("Starting training. Progress logs (loss + steps/s) print periodically below; "
+          "on CPU each step can take a few seconds, so gaps between log lines are normal, "
+          "not a hang.")
     summary = train(max_steps=args.steps)
     print("Training run complete:")
     for k, v in summary.items():
@@ -92,18 +155,18 @@ def cmd_train(args: argparse.Namespace) -> None:
 
 
 def cmd_generate(args: argparse.Namespace) -> None:
-    from pattern_learner.config import MODEL_CHECKPOINT
     from pattern_learner.inference.generate import generate
     from pattern_learner.tokenizer.tokenizer_wrapper import PatternTokenizer
     from pattern_learner.training.trainer import load_or_init_model
 
-    if not MODEL_CHECKPOINT.exists():
+    checkpoint = _resolve_checkpoint(args.checkpoint)
+    if not checkpoint.exists():
         print("No trained model checkpoint yet -- run `train` first.", file=sys.stderr)
         sys.exit(1)
 
     tokenizer = PatternTokenizer()
-    model, step = load_or_init_model(tokenizer)
-    print(f"(model at training step {step})")
+    model, step = load_or_init_model(tokenizer, checkpoint)
+    print(f"(model at training step {step}, from {checkpoint.name})")
 
     text = generate(
         model, tokenizer, args.prompt,
@@ -111,6 +174,8 @@ def cmd_generate(args: argparse.Namespace) -> None:
         temperature=args.temperature,
         top_k=args.top_k,
         top_p=args.top_p,
+        repetition_penalty=args.repetition_penalty,
+        no_repeat_ngram_size=args.no_repeat_ngram_size,
         seed=args.seed,
     )
     print(text)
@@ -133,19 +198,20 @@ def cmd_knows(args: argparse.Namespace) -> None:
 
 def cmd_novelty(args: argparse.Namespace) -> None:
     """Measure how much of the model's output is verbatim training text."""
-    from pattern_learner.config import CORPUS_FILE, MODEL_CHECKPOINT
+    from pattern_learner.config import CORPUS_FILE
     from pattern_learner.inference.generate import generate
     from pattern_learner.novelty import CorpusIndex, measure_novelty
     from pattern_learner.tokenizer.tokenizer_wrapper import PatternTokenizer
     from pattern_learner.training.trainer import load_or_init_model
 
-    if not MODEL_CHECKPOINT.exists():
+    checkpoint = _resolve_checkpoint(args.checkpoint)
+    if not checkpoint.exists():
         print("No trained model checkpoint yet -- run `train` first.", file=sys.stderr)
         sys.exit(1)
 
     tokenizer = PatternTokenizer()
-    model, step = load_or_init_model(tokenizer)
-    print(f"(model at training step {step})")
+    model, step = load_or_init_model(tokenizer, checkpoint)
+    print(f"(model at training step {step}, from {checkpoint.name})")
     print("Building corpus index...")
     index = CorpusIndex(CORPUS_FILE.read_text(encoding="utf-8"), n=args.n)
 
@@ -245,6 +311,92 @@ def cmd_grammar_stats(args: argparse.Namespace) -> None:
         print(f"  {head} -{rel}-> {child}  x{count}   e.g. {example or ''}")
 
 
+def cmd_suggest_config(args: argparse.Namespace) -> None:
+    """Propose a ModelConfig whose parameter count is right-sized for the
+    corpus that actually exists, instead of leaving the "under-fed" verdict
+    from `status` as something a user has to hand-solve by trial and error.
+    """
+    import dataclasses
+
+    from pattern_learner.config import (
+        CORPUS_FILE, MODEL, HEALTHY_TOKENS_PER_PARAMETER, estimate_parameters,
+    )
+    from pattern_learner.tokenizer.tokenizer_wrapper import PatternTokenizer
+    from pattern_learner.training.dataset import load_or_build_token_cache
+
+    if not CORPUS_FILE.exists():
+        print("No corpus yet -- run `ingest` first.", file=sys.stderr)
+        sys.exit(1)
+
+    tokenizer = PatternTokenizer()
+    n_tokens = len(load_or_build_token_cache(tokenizer, CORPUS_FILE))
+    current = dataclasses.replace(MODEL, vocab_size=tokenizer.vocab_size)
+    current_params = estimate_parameters(current)
+    current_ratio = n_tokens / current_params if current_params else 0.0
+
+    print(f"Corpus tokens: {n_tokens:,}")
+    print(f"Current config: d_model={current.d_model} n_layers={current.n_layers} "
+          f"n_heads={current.n_heads} d_ff={current.d_ff} vocab_size={current.vocab_size}")
+    print(f"  -> {current_params:,} parameters, {current_ratio:.2f} tokens/parameter "
+          f"(healthy is ~{HEALTHY_TOKENS_PER_PARAMETER})")
+
+    if current_ratio >= HEALTHY_TOKENS_PER_PARAMETER:
+        print("\nCurrent config is already right-sized (or under-sized) for this corpus; "
+              "no shrink needed.")
+        return
+
+    # Search downward from the current width for the largest config (in the
+    # same family: d_ff = 4*d_model, head_dim = 32, n_layers unchanged
+    # unless width alone can't reach the target) that respects both the
+    # healthy tokens/parameter ratio and ModelConfig.validate()'s capacity
+    # floors. Shrinking width first, then depth, mirrors how the project's
+    # own commit history grew the model (77c4a8a widened d_model only once
+    # the ratio allowed it) -- undoing that in the same increments.
+    target_params = n_tokens / HEALTHY_TOKENS_PER_PARAMETER
+    candidate = None
+    for d_model in (256, 224, 192, 160, 128):
+        n_heads = max(4, d_model // 32)
+        trial = dataclasses.replace(
+            current, d_model=d_model, n_heads=n_heads, d_ff=4 * d_model, n_layers=current.n_layers,
+        )
+        if estimate_parameters(trial) <= target_params:
+            try:
+                trial.validate()
+            except ValueError:
+                continue
+            candidate = trial
+            break
+
+    if candidate is None:
+        for n_layers in (3, 2, 1):
+            trial = dataclasses.replace(
+                current, d_model=128, n_heads=4, d_ff=512, n_layers=n_layers,
+                allow_undersized=(n_layers < 3),
+            )
+            if estimate_parameters(trial) <= target_params:
+                candidate = trial
+                break
+
+    print("\nSuggested ModelConfig for this corpus (paste into config.py):")
+    if candidate is None:
+        print("  No config in the usual search range fits -- the corpus is too small even for")
+        print("  the smallest architecture ModelConfig.validate() allows. Ingest more text, or")
+        print("  set allow_undersized=True and accept a model that mostly memorizes.")
+        return
+
+    params = estimate_parameters(candidate)
+    ratio = n_tokens / params if params else 0.0
+    print(f"  ModelConfig(vocab_size={candidate.vocab_size}, context_length={candidate.context_length},")
+    print(f"              d_model={candidate.d_model}, n_layers={candidate.n_layers}, "
+          f"n_heads={candidate.n_heads}, d_ff={candidate.d_ff})")
+    print(f"  -> {params:,} parameters, {ratio:.2f} tokens/parameter")
+    print(
+        "\nThis is a suggestion, not applied automatically -- changing config.MODEL changes what\n"
+        "checkpoint compatibility means (see trainer._compatible_model_config), so an existing\n"
+        "checkpoint would no longer warm-start after this change."
+    )
+
+
 def cmd_status(args: argparse.Namespace) -> None:
     from pattern_learner.config import CORPUS_FILE, MODEL_CHECKPOINT, TOKENIZER_PATH
     from pattern_learner.ingestion import state
@@ -255,7 +407,18 @@ def cmd_status(args: argparse.Namespace) -> None:
     corpus_size = CORPUS_FILE.stat().st_size if CORPUS_FILE.exists() else 0
     print(f"Corpus size        : {corpus_size:,} bytes")
     print(f"Tokenizer trained  : {TOKENIZER_PATH.exists()}")
-    print(f"Model checkpoint   : {MODEL_CHECKPOINT.exists()}")
+    if MODEL_CHECKPOINT.exists():
+        import torch
+        try:
+            checkpoint_step = torch.load(MODEL_CHECKPOINT, map_location="cpu").get("step", 0)
+            print(f"Model checkpoint   : yes (resumes from step {checkpoint_step:,})")
+        except (OSError, RuntimeError, ValueError):
+            print("Model checkpoint   : unreadable (kept in place; run train to report compatibility)")
+    else:
+        print("Model checkpoint   : no")
+    tokenizer_docs, model_docs = state.continual_learning_counts()
+    print(f"Watch queue         : {tokenizer_docs} doc(s) to tokenizer refresh, "
+          f"{model_docs} doc(s) to model training")
 
     store.ensure_seeded()
     print("\nGrammar knowledge base:")
@@ -275,14 +438,14 @@ def cmd_status(args: argparse.Namespace) -> None:
         from pattern_learner.config import describe_data_budget
         from pattern_learner.tokenizer.tokenizer_wrapper import PatternTokenizer
 
-        from pattern_learner.training.dataset import _encode_in_chunks
+        from pattern_learner.training.dataset import load_or_build_token_cache
 
         tokenizer = PatternTokenizer()
-        # Chunked: encoding a multi-megabyte corpus in a single call can
-        # exhaust memory and get the process killed without a traceback.
-        n_tokens = len(_encode_in_chunks(
-            tokenizer, CORPUS_FILE.read_text(encoding="utf-8", errors="ignore")
-        ))
+        # Cached: this is the same on-disk token cache CorpusDataset uses,
+        # so `status` doesn't pay to re-encode the full corpus from scratch
+        # on every call (re-encoding a 42 MB corpus takes well over a
+        # minute; a warm cache load is near-instant).
+        n_tokens = len(load_or_build_token_cache(tokenizer, CORPUS_FILE))
         # The model is always built with the tokenizer's actual vocabulary
         # (see trainer.load_or_init_model), which can differ from the
         # configured value. Reporting the configured one would understate
@@ -298,18 +461,18 @@ def cmd_status(args: argparse.Namespace) -> None:
 
 
 def cmd_check(args: argparse.Namespace) -> None:
-    from pattern_learner.config import MODEL_CHECKPOINT
     from pattern_learner.evaluation import run_check, print_report
     from pattern_learner.tokenizer.tokenizer_wrapper import PatternTokenizer
     from pattern_learner.training.trainer import load_or_init_model
 
-    if not MODEL_CHECKPOINT.exists():
+    checkpoint = _resolve_checkpoint(args.checkpoint)
+    if not checkpoint.exists():
         print("No trained model checkpoint yet -- run `train` first.", file=sys.stderr)
         sys.exit(1)
 
     tokenizer = PatternTokenizer()
-    model, step = load_or_init_model(tokenizer)
-    print(f"(model at training step {step})\n")
+    model, step = load_or_init_model(tokenizer, checkpoint)
+    print(f"(model at training step {step}, from {checkpoint.name})\n")
     report = run_check(model, tokenizer, max_new_tokens=args.max_new_tokens,
                         temperature=args.temperature)
     print_report(report)
@@ -341,6 +504,12 @@ def build_parser() -> argparse.ArgumentParser:
     p_gen.add_argument("--temperature", type=float, default=0.8)
     p_gen.add_argument("--top-k", type=int, default=40)
     p_gen.add_argument("--top-p", type=float, default=0.9)
+    p_gen.add_argument("--repetition-penalty", type=float, default=None,
+                        help="discourage already-used tokens (1.0 = off); defaults to config.SAMPLING")
+    p_gen.add_argument("--no-repeat-ngram-size", type=int, default=None,
+                        help="forbid repeating any n-gram of this size (0 = off); defaults to config.SAMPLING")
+    p_gen.add_argument("--checkpoint", choices=("best", "latest"), default="best",
+                        help="load the best-validation checkpoint (default) or the most recent one")
     p_gen.add_argument("--seed", type=int, default=None)
     p_gen.set_defaults(func=cmd_generate)
 
@@ -362,6 +531,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_nov.add_argument("-n", type=int, default=8, help="n-gram size for the copy test")
     p_nov.add_argument("--max-new-tokens", type=int, default=60)
     p_nov.add_argument("--temperature", type=float, default=0.8)
+    p_nov.add_argument("--checkpoint", choices=("best", "latest"), default="best")
     p_nov.set_defaults(func=cmd_novelty)
 
     p_gcheck = sub.add_parser("grammar-check", help="check a sentence against the grammar knowledge base")
@@ -392,7 +562,14 @@ def build_parser() -> argparse.ArgumentParser:
     p_check = sub.add_parser("check", help="score the model's generations on grammar/coherence heuristics")
     p_check.add_argument("--max-new-tokens", type=int, default=40)
     p_check.add_argument("--temperature", type=float, default=0.7)
+    p_check.add_argument("--checkpoint", choices=("best", "latest"), default="best")
     p_check.set_defaults(func=cmd_check)
+
+    p_suggest = sub.add_parser(
+        "suggest-config",
+        help="propose a ModelConfig sized to the current corpus's token count",
+    )
+    p_suggest.set_defaults(func=cmd_suggest_config)
 
     return parser
 

@@ -175,3 +175,103 @@ def test_chunked_encoding_handles_text_without_newlines(tmp_path):
     chunked = _encode_in_chunks(tokenizer, text, chunk_chars=1_000)
     assert len(chunked) > 0
     assert tokenizer.decode(chunked).replace(" ", "") == text.replace(" ", "")
+
+
+def test_token_cache_hit_avoids_reencoding(tmp_path, monkeypatch):
+    """A second load against an unchanged corpus must return the cached
+    array rather than re-running the tokenizer."""
+    import numpy as np
+    from pattern_learner.training import dataset as dataset_module
+
+    corpus_path = tmp_path / "corpus.txt"
+    corpus_path.write_text("A short sentence here. " * 30, encoding="utf-8")
+    tokenizer_path = tmp_path / "tok.json"
+    train_tokenizer(corpus_path=corpus_path, vocab_size=200, out_path=tokenizer_path)
+    tokenizer = PatternTokenizer(tokenizer_path)
+
+    first = dataset_module.load_or_build_token_cache(tokenizer, corpus_path)
+    cache_file = dataset_module._cache_path(corpus_path)
+    assert cache_file.exists()
+
+    calls = []
+    real_encode = dataset_module._encode_in_chunks
+    monkeypatch.setattr(dataset_module, "_encode_in_chunks",
+                         lambda *a, **k: calls.append(1) or real_encode(*a, **k))
+
+    second = dataset_module.load_or_build_token_cache(tokenizer, corpus_path)
+    assert calls == [], "a warm cache hit must not re-tokenize"
+    assert np.array_equal(first, second)
+
+
+def test_token_cache_rebuilds_when_corpus_content_changes(tmp_path):
+    """Editing the corpus (even a size-preserving edit) must invalidate the
+    cache rather than silently serving stale tokens."""
+    import time
+    from pattern_learner.training import dataset as dataset_module
+
+    corpus_path = tmp_path / "corpus.txt"
+    corpus_path.write_text("Alpha beta gamma delta epsilon. " * 20, encoding="utf-8")
+    tokenizer_path = tmp_path / "tok.json"
+    train_tokenizer(corpus_path=corpus_path, vocab_size=200, out_path=tokenizer_path)
+    tokenizer = PatternTokenizer(tokenizer_path)
+
+    first = dataset_module.load_or_build_token_cache(tokenizer, corpus_path)
+
+    time.sleep(0.01)
+    corpus_path.write_text("Zulu yankee xray whiskey victor. " * 20, encoding="utf-8")
+    second = dataset_module.load_or_build_token_cache(tokenizer, corpus_path)
+
+    assert list(first) != list(second)
+
+
+def test_train_reports_val_loss_and_saves_best_checkpoint(tmp_path, monkeypatch):
+    """Regression test: trainer.train() used to unconditionally set
+    val_dataset = None on CPU, so val_loss/early stopping never worked in
+    this project's own default environment. A corpus large enough to hold
+    out a split must produce a non-None val_loss and a separate
+    model.best.pt checkpoint."""
+    corpus_path = tmp_path / "corpus.txt"
+    corpus_path.write_text("The quick fox runs through the forest. " * 400, encoding="utf-8")
+    tokenizer_path = tmp_path / "tokenizer.json"
+    train_tokenizer(corpus_path=corpus_path, vocab_size=300, out_path=tokenizer_path)
+
+    tiny_model_cfg = ModelConfig(vocab_size=300, context_length=32, d_model=16,
+                                  n_layers=1, n_heads=2, d_ff=32, allow_undersized=True)
+    tiny_train_cfg = TrainingConfig(batch_size=4, max_steps_per_run=4,
+                                     checkpoint_every=2, warmup_steps=1,
+                                     early_stopping=False)
+    checkpoint_path = tmp_path / "model.pt"
+
+    monkeypatch.setattr(config, "MODEL", tiny_model_cfg)
+    monkeypatch.setattr(config, "TRAIN", tiny_train_cfg)
+    monkeypatch.setattr(config, "MODEL_CHECKPOINT", checkpoint_path)
+    monkeypatch.setattr(config, "TRAINING_LOG", tmp_path / "log.jsonl")
+    monkeypatch.setattr(config, "CORPUS_FILE", corpus_path)
+    monkeypatch.setattr(config, "TOKENIZER_PATH", tokenizer_path)
+    monkeypatch.setattr(config, "DEVICE", "cpu")
+
+    summary = trainer_module.train(max_steps=4)
+
+    assert summary["val_chunks"] > 0, "corpus this size should hold out a validation split"
+    assert summary["val_loss"] is not None, "CPU runs must not silently disable validation"
+    assert (tmp_path / "model.best.pt").exists(), "best checkpoint must be tracked separately"
+
+
+def test_token_cache_survives_corrupted_cache_file(tmp_path, caplog):
+    """A truncated/corrupt cache file must trigger a rebuild, not a crash,
+    and should log a warning rather than fail silently."""
+    from pattern_learner.training import dataset as dataset_module
+
+    corpus_path = tmp_path / "corpus.txt"
+    corpus_path.write_text("A short sentence here. " * 20, encoding="utf-8")
+    tokenizer_path = tmp_path / "tok.json"
+    train_tokenizer(corpus_path=corpus_path, vocab_size=200, out_path=tokenizer_path)
+    tokenizer = PatternTokenizer(tokenizer_path)
+
+    cache_file = dataset_module._cache_path(corpus_path)
+    cache_file.write_bytes(b"not a valid npy file")
+
+    with caplog.at_level("WARNING", logger="pattern_learner.dataset"):
+        ids = dataset_module.load_or_build_token_cache(tokenizer, corpus_path)
+    assert len(ids) > 0
+    assert any("unreadable" in r.message for r in caplog.records)

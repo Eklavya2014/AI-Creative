@@ -23,13 +23,17 @@ logger = logging.getLogger("pattern_learner.continual")
 
 
 def run_continual_learning(max_iterations: int | None = None) -> None:
-    docs_since_tokenizer_retrain = 0
-    docs_since_model_train = 0
+    docs_since_tokenizer_retrain, docs_since_model_train = state.continual_learning_counts()
+    logger.info(
+        "resuming continual-learning scheduler (%d docs since tokenizer refresh, %d since model run)",
+        docs_since_tokenizer_retrain, docs_since_model_train,
+    )
 
     def on_batch(new_docs: int) -> None:
         nonlocal docs_since_tokenizer_retrain, docs_since_model_train
         docs_since_tokenizer_retrain += new_docs
         docs_since_model_train += new_docs
+        state.set_continual_learning_counts(docs_since_tokenizer_retrain, docs_since_model_train)
         logger.info("ingested %d new doc(s) this poll", new_docs)
 
         if docs_since_tokenizer_retrain >= INGEST.retrain_tokenizer_every_n_docs:
@@ -38,6 +42,7 @@ def run_continual_learning(max_iterations: int | None = None) -> None:
             train_tokenizer()
             state.log_event("tokenizer_retrained", f"after {docs_since_tokenizer_retrain} docs")
             docs_since_tokenizer_retrain = 0
+            state.set_continual_learning_counts(docs_since_tokenizer_retrain, docs_since_model_train)
 
         if docs_since_model_train >= INGEST.auto_train_every_n_docs:
             logger.info("running a continual-training pass after %d new docs", docs_since_model_train)
@@ -45,5 +50,6 @@ def run_continual_learning(max_iterations: int | None = None) -> None:
             summary = train()
             state.log_event("model_trained", str(summary))
             docs_since_model_train = 0
+            state.set_continual_learning_counts(docs_since_tokenizer_retrain, docs_since_model_train)
 
     run_watch_loop(on_batch_ingested=on_batch, max_iterations=max_iterations)

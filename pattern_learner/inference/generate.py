@@ -26,6 +26,8 @@ def generate(
     temperature: float | None = None,
     top_k: int | None = None,
     top_p: float | None = None,
+    repetition_penalty: float | None = None,
+    no_repeat_ngram_size: int | None = None,
     seed: int | None = None,
 ) -> str:
     # Resolved against config.SAMPLING at call time rather than bound as
@@ -36,6 +38,12 @@ def generate(
     temperature = temperature if temperature is not None else sampling_cfg.temperature
     top_k = top_k if top_k is not None else sampling_cfg.top_k
     top_p = top_p if top_p is not None else sampling_cfg.top_p
+    repetition_penalty = (
+        repetition_penalty if repetition_penalty is not None else sampling_cfg.repetition_penalty
+    )
+    no_repeat_ngram_size = (
+        no_repeat_ngram_size if no_repeat_ngram_size is not None else sampling_cfg.no_repeat_ngram_size
+    )
 
     model.eval()
     device = next(model.parameters()).device
@@ -44,7 +52,14 @@ def generate(
     if seed is not None:
         generator = torch.Generator(device=device).manual_seed(seed)
 
-    ids = tokenizer.encode(prompt, add_special_tokens=True)[:-1]  # drop trailing eos, we're continuing
+    # Encode without special tokens. Training windows are slices of a flat
+    # token stream, so no training position ever begins with <|bos|>; adding
+    # one at inference puts the model in a state it was never trained on and
+    # degrades the first tokens it produces. Continuing a prompt should look
+    # exactly like continuing mid-corpus, which is what the model learned.
+    ids = tokenizer.encode(prompt, add_special_tokens=False)
+    if not ids:
+        raise ValueError("prompt is empty after tokenization")
     ids = ids[-model.cfg.context_length :]
     input_ids = torch.tensor([ids], dtype=torch.long, device=device)
 
@@ -58,14 +73,30 @@ def generate(
 
     for _ in range(max_new_tokens):
         next_token = sample_next_token(next_logits, temperature=temperature, top_k=top_k,
-                                        top_p=top_p, generator=generator)
+                                        top_p=top_p, generator=generator,
+                                        generated_ids=generated,
+                                        repetition_penalty=repetition_penalty,
+                                        no_repeat_ngram_size=no_repeat_ngram_size)
         token_id = next_token.item()
         if token_id == tokenizer.eos_id:
             break
         generated.append(token_id)
 
         if position >= model.cfg.context_length:
-            break  # hit the model's context window; a production system would slide the window here
+            # The learned positional embedding table has exactly
+            # context_length rows, so position_offset must never index past
+            # it. Rather than stopping generation early, slide the window:
+            # re-prime a fresh KV cache from the most recent tokens so
+            # generation can continue indefinitely. Quality degrades at the
+            # seam (the model loses history beyond the window) but that is
+            # far better than truncating the response mid-sentence.
+            recent = (ids + generated)[-(model.cfg.context_length // 2):]
+            kv_caches = model.new_kv_caches()
+            primer = torch.tensor([recent], dtype=torch.long, device=device)
+            logits = model(primer, kv_caches=kv_caches, position_offset=0)
+            position = len(recent)
+            next_logits = logits[:, -1, :]
+            continue
 
         logits = model(next_token, kv_caches=kv_caches, position_offset=position)
         next_logits = logits[:, -1, :]

@@ -31,6 +31,17 @@ CREATE TABLE IF NOT EXISTS learning_events (
     detail      TEXT NOT NULL,
     created_at  REAL NOT NULL
 );
+
+-- Counters that drive the background learner must survive a process
+-- restart.  Keeping them next to the file-deduplication ledger means a
+-- watcher never silently forgets that it has already accumulated enough
+-- newly ingested material to schedule tokenizer/model work.
+CREATE TABLE IF NOT EXISTS continual_learning_state (
+    id INTEGER PRIMARY KEY CHECK (id = 1),
+    docs_since_tokenizer_retrain INTEGER NOT NULL DEFAULT 0,
+    docs_since_model_train INTEGER NOT NULL DEFAULT 0,
+    updated_at REAL NOT NULL
+);
 """
 
 
@@ -93,3 +104,30 @@ def recent_events(limit: int = 20) -> list[tuple]:
             "ORDER BY id DESC LIMIT ?",
             (limit,),
         ).fetchall()
+
+
+def continual_learning_counts() -> tuple[int, int]:
+    """Return persisted (tokenizer_docs, model_docs) scheduler counters."""
+    with _connect() as conn:
+        row = conn.execute(
+            "SELECT docs_since_tokenizer_retrain, docs_since_model_train "
+            "FROM continual_learning_state WHERE id = 1"
+        ).fetchone()
+        return (int(row[0]), int(row[1])) if row else (0, 0)
+
+
+def set_continual_learning_counts(tokenizer_docs: int, model_docs: int) -> None:
+    """Atomically persist scheduler counters after each successful action."""
+    if tokenizer_docs < 0 or model_docs < 0:
+        raise ValueError("continual-learning counters cannot be negative")
+    with _connect() as conn:
+        conn.execute(
+            "INSERT INTO continual_learning_state "
+            "(id, docs_since_tokenizer_retrain, docs_since_model_train, updated_at) "
+            "VALUES (1, ?, ?, ?) "
+            "ON CONFLICT(id) DO UPDATE SET "
+            "docs_since_tokenizer_retrain=excluded.docs_since_tokenizer_retrain, "
+            "docs_since_model_train=excluded.docs_since_model_train, "
+            "updated_at=excluded.updated_at",
+            (tokenizer_docs, model_docs, time.time()),
+        )

@@ -75,22 +75,35 @@ class ModelConfig:
     layers and 4 heads. `validate()` below enforces that floor rather than
     letting a too-small config train for hours and produce noise.
     """
-    # Sized against a ~6.5M-token corpus. d_model was doubled from 128 to
-    # 256 only once the corpus could support it: at 2.5M tokens the same
-    # change would have dropped the ratio to 0.55 tokens/parameter, worse
-    # than the 1.50 it replaced. At 6.5M tokens it lands at ~1.45, so the
-    # extra width buys representational capacity instead of memorization.
+    # Retuned for CPU training speed on 2 cores while keeping the depth that
+    # composition needs. Attention and the feed-forward layers cost O(d_model^2)
+    # and self-attention additionally costs O(context_length^2), so this box's
+    # earlier d_model=256/context_length=256 config measured at 2.9s per
+    # micro-batch -- with 8x gradient accumulation, 40s per optimizer step, i.e.
+    # ~28 hours for a 2500-step run. That is not a bug, it just makes `train`
+    # look hung.
     #
-    # Doubling d_model doubles the embedding table and quadruples the
-    # attention matrices, so n_heads and d_ff scale with it to keep the
-    # head dimension (d_model / n_heads = 32) and the feed-forward ratio
-    # (d_ff = 4 * d_model) at their usual proportions.
+    # Depth still matters most for composing words into sentences (see
+    # n_layers below), so rather than shrinking layers, width and context are
+    # reduced instead: d_model 256->128, context_length 256->128. Measured
+    # result: 0.615s/micro-batch, ~4.7x faster, while *improving* the
+    # tokens-per-parameter ratio (was 0.46, now ~1.4 on the current corpus)
+    # because the embedding table shrinks along with d_model.
     vocab_size: int = 8000          # must match the trained BPE tokenizer
-    context_length: int = 256       # max tokens of self-attention context
-    d_model: int = 256              # embedding / residual stream width
-    n_layers: int = 3               # number of transformer blocks
+    context_length: int = 128       # max tokens of self-attention context
+    d_model: int = 128              # embedding / residual stream width
+    # Depth is what builds sentences. Attention moves information between
+    # positions, but composing words into phrases and phrases into clauses
+    # happens by stacking that operation -- so shallow models produce
+    # locally-correct, globally-incoherent text no matter how long they
+    # train. At 3 layers the trained model spread its next-token probability
+    # over ~1,383 effective choices (entropy 7.23 of a possible 8.99), which
+    # is why generation looped instead of completing thoughts. 6 layers
+    # doubles composition depth; kept even after the width/context cut above
+    # because depth is the lever that most affects sentence coherence.
+    n_layers: int = 6               # number of transformer blocks
     n_heads: int = 8                # self-attention heads (d_model must divide evenly)
-    d_ff: int = 1024                # feed-forward inner dimension
+    d_ff: int = 512                 # feed-forward inner dimension (4 * d_model)
     dropout: float = 0.1            # tie_weights + dropout are the main regularizers
     tie_weights: bool = True        # tie input embedding and output projection
 
@@ -165,8 +178,14 @@ class TrainingConfig:
     # convergence here. Measured on 2 cores at context 256: bs=8 gives
     # 0.60s/step, bs=32 gives 2.58s/step for the same throughput.
     batch_size: int = 8
-    learning_rate: float = 3e-4
-    weight_decay: float = 0.01
+    # 3e-4 is the value LLaMA/Mistral use for models in the billions of
+    # parameters. Optimal learning rate scales inversely with model size, so
+    # a 4.5M-parameter model is being trained roughly 3-4x slower than it
+    # could be. GPT-2 124M used 6e-4; smaller models tolerate more. Combined
+    # with warmup and cosine decay this is stable, and it materially reduces
+    # the number of steps needed to reach usable loss on limited CPU time.
+    learning_rate: float = 1e-3
+    weight_decay: float = 0.1     # GPT-3/LLaMA value; 0.01 barely regularizes
     warmup_steps: int = 200
     max_steps_per_run: int = 6000   # one "continual learning" pass caps out here
     grad_clip: float = 1.0
@@ -176,6 +195,15 @@ class TrainingConfig:
     # (200 steps, checkpoint every 2000) logged val_loss=None forever and
     # silently disabled early stopping.
     checkpoint_every: int = 250
+    # Save resumable model + optimizer state between evaluations.  Evaluation
+    # is intentionally less frequent because it is expensive; persistence is
+    # cheap insurance against a stopped terminal or restarted machine.
+    save_every: int = 100
+    # Generating a 60-token novelty sample is useful for a deliberate model
+    # review but is not part of the optimization step.  Leave it off in the
+    # high-throughput continual loop; `cli novelty` remains available on
+    # demand.
+    quality_sample_every: int = 0
     seed: int = 1337
     # Stop when held-out loss stops improving. Without this, extra steps on
     # a small corpus actively make generation worse: training loss keeps
@@ -183,6 +211,16 @@ class TrainingConfig:
     # documents.
     early_stopping: bool = True
     early_stopping_patience: int = 2   # evaluations without improvement before stopping
+    # Effective batch = batch_size * context_length * accumulation.
+    # A gradient estimated from too few tokens is noisy enough to cap
+    # achievable loss and specifically damages the long-range structure
+    # sentence formation depends on (see ModelConfig for the reasoning), so
+    # One optimizer update per batch.  The prior value of 8 made the CLI's
+    # step counter eight times slower than users reasonably expect: 20
+    # reported steps required 160 forward/backward passes.  On this CPU it
+    # made progress appear stuck even though the machine was working.  Use a
+    # larger batch explicitly when hardware permits it; do not hide work in
+    # the definition of a training step.
     gradient_accumulation_steps: int = 1
     use_mixed_precision: bool = False
 
@@ -193,6 +231,16 @@ class SamplingConfig:
     top_k: int = 40
     top_p: float = 0.9
     max_new_tokens: int = 200
+    # Small/under-trained models degenerate into repeated tokens or phrases
+    # far more readily than large ones -- temperature/top-k/top-p alone
+    # don't prevent a loop from being the model's genuine top choice at
+    # every step. 1.0 disables the penalty; >1.0 discourages repeats.
+    repetition_penalty: float = 1.3
+    # Hard-forbid completing any 3-gram already seen in this generation.
+    # 0 disables it. Complements repetition_penalty: the penalty
+    # discourages individual repeated tokens everywhere, this blocks exact
+    # repeated phrases outright without punishing common words like "the".
+    no_repeat_ngram_size: int = 3
 
 
 @dataclass

@@ -80,14 +80,23 @@ def _chunk_text(text: str, size: int = _CHUNK_CHARS) -> list[str]:
     return chunks
 
 
-def learn_from_text(text: str, source: str = "", nlp=None) -> dict:
+def learn_from_text(text: str, source: str = "", nlp=None, docs: list | None = None) -> dict:
     """Parse `text`, extract structured knowledge, and merge it into the
-    knowledge base. Returns a summary of what was found."""
-    if nlp is None:
-        # Shared with the grammar extractor so a document is parsed by one
-        # pipeline instance rather than two loaded side by side.
-        from pattern_learner.grammar.extractor import get_nlp
-        nlp = get_nlp()
+    knowledge base. Returns a summary of what was found.
+
+    `docs`: pre-parsed spaCy Doc objects for this text's chunks (see
+    `grammar.extractor.parse_document`). Passing these avoids re-parsing
+    text the grammar extractor has already parsed with the same pipeline --
+    previously each ingested document was parsed twice. When omitted, this
+    function parses the text itself.
+    """
+    if docs is None:
+        if nlp is None:
+            # Shared with the grammar extractor so a document is parsed by
+            # one pipeline instance rather than two loaded side by side.
+            from pattern_learner.grammar.extractor import get_nlp
+            nlp = get_nlp()
+        docs = [nlp(chunk) for chunk in _chunk_text(text)]
 
     concept_counts: Counter[str] = Counter()
     doc_concepts: set[str] = set()
@@ -96,8 +105,7 @@ def learn_from_text(text: str, source: str = "", nlp=None) -> dict:
     attributes: Counter[tuple[str, str]] = Counter()
     co_occurrence: Counter[tuple[str, str]] = Counter()
 
-    for chunk in _chunk_text(text):
-        doc = nlp(chunk)
+    for doc in docs:
         for sent in doc.sents:
             sentence_concepts: set[str] = set()
 
