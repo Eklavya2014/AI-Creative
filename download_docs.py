@@ -1,3 +1,15 @@
+"""
+Fetch factual Wikipedia articles on a fixed topic list into data/incoming/.
+
+Everything fetched is non-fiction reference prose, per the project's
+requirement that the corpus contain nothing fictional. This script
+previously also pulled novels from Project Gutenberg; those were removed
+because they contradicted that requirement. For non-fiction books, see
+fetch_gutenberg.py.
+
+Articles already present in data/incoming/ are skipped, so re-running this
+only fills in what is missing.
+"""
 from __future__ import annotations
 
 import json
@@ -7,7 +19,7 @@ import urllib.parse
 import urllib.request
 from pathlib import Path
 
-OUT_DIR = Path('/workspaces/AI-Creative/data/incoming')
+OUT_DIR = Path(__file__).parent / 'data' / 'incoming'
 OUT_DIR.mkdir(parents=True, exist_ok=True)
 
 HEADERS = {
@@ -24,16 +36,6 @@ WIKIPEDIA_TITLES = [
     'Machine learning', 'Immunology', 'Mental health', 'Sustainable agriculture', 'Transportation',
     'Global warming', 'Renewable energy', 'Oceanography', 'Geology', 'Genetics', 'Medicine'
 ]
-
-GUTENBERG_BOOKS = [
-    (2701, 'Moby-Dick'),
-    (98, 'A Tale of Two Cities'),
-    (76, 'Adventures of Huckleberry Finn'),
-    (1342, 'Pride and Prejudice'),
-    (1400, 'Great Expectations'),
-    (2701, 'Moby-Dick'),
-]
-
 
 def fetch_wikipedia(title: str) -> str | None:
     params = {
@@ -58,19 +60,6 @@ def fetch_wikipedia(title: str) -> str | None:
     return text
 
 
-def fetch_gutenberg(book_id: int, title: str) -> str | None:
-    url = f'https://www.gutenberg.org/cache/epub/{book_id}/pg{book_id}.txt'
-    req = urllib.request.Request(url, headers=HEADERS)
-    with urllib.request.urlopen(req, timeout=60) as resp:
-        text = resp.read().decode('utf-8', errors='ignore')
-    if len(text) < 4000:
-        return None
-    # Strip Gutenberg boilerplate when present.
-    text = re.sub(r'\n\*\*\* START OF THIS PROJECT GUTENBERG EBOOK .*?\*\*\*\n', '\n', text, flags=re.S)
-    text = re.sub(r'\n\*\*\* END OF THIS PROJECT GUTENBERG EBOOK .*?\*\*\*\n', '\n', text, flags=re.S)
-    return text.strip()
-
-
 written = 0
 for title in WIKIPEDIA_TITLES:
     slug = re.sub(r'[^a-zA-Z0-9]+', '_', title).strip('_').lower()[:80]
@@ -85,24 +74,6 @@ for title in WIKIPEDIA_TITLES:
     if not text:
         continue
     header = f'Source: Wikipedia article "{title}" (CC BY-SA 4.0, https://en.wikipedia.org/wiki/{urllib.parse.quote(title.replace(" ", "_"))})\n\n'
-    path.write_text(header + text, encoding='utf-8')
-    written += 1
-    print(f'wrote {path.name} ({len(text)} chars)')
-    time.sleep(1.2)
-
-for book_id, title in GUTENBERG_BOOKS:
-    slug = re.sub(r'[^a-zA-Z0-9]+', '_', title).strip('_').lower()[:80]
-    path = OUT_DIR / f'gutenberg_{slug}.txt'
-    if path.exists():
-        continue
-    try:
-        text = fetch_gutenberg(book_id, title)
-    except Exception as exc:
-        print(f'gutenberg failed: {title}: {exc}')
-        continue
-    if not text:
-        continue
-    header = f'Source: Project Gutenberg book "{title}" (https://www.gutenberg.org/ebooks/{book_id})\n\n'
     path.write_text(header + text, encoding='utf-8')
     written += 1
     print(f'wrote {path.name} ({len(text)} chars)')
