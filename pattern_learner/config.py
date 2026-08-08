@@ -20,6 +20,11 @@ from pathlib import Path
 ROOT_DIR = Path(__file__).resolve().parent.parent
 
 INCOMING_DIR = ROOT_DIR / "data" / "incoming"      # drop PDFs / txt here
+# Dialogue files (*.dlg) teaching the system how to interact -- see
+# pattern_learner/interaction/format.py. Kept in a separate folder from
+# incoming/ because they are a different kind of input: incoming/ teaches
+# what English looks like, interactions/ teaches what a turn looks like.
+INTERACTIONS_DIR = ROOT_DIR / "data" / "interactions"
 PROCESSED_DIR = ROOT_DIR / "data" / "processed"     # extracted plain text lives here
 CORPUS_FILE = ROOT_DIR / "data" / "corpus.txt"      # flat concatenation used for training
 STATE_DB = ROOT_DIR / "data" / "ingestion_state.sqlite3"
@@ -30,8 +35,10 @@ MODEL_CHECKPOINT = CHECKPOINT_DIR / "model.pt"
 TRAINING_LOG = ROOT_DIR / "logs" / "training_log.jsonl"
 
 GRAMMAR_DB = ROOT_DIR / "grammar_db" / "grammar.sqlite3"
+INTERACTION_DB = ROOT_DIR / "interaction_db" / "interaction.sqlite3"
 
-for d in (INCOMING_DIR, PROCESSED_DIR, CHECKPOINT_DIR, GRAMMAR_DB.parent, TRAINING_LOG.parent):
+for d in (INCOMING_DIR, INTERACTIONS_DIR, PROCESSED_DIR, CHECKPOINT_DIR,
+          GRAMMAR_DB.parent, INTERACTION_DB.parent, TRAINING_LOG.parent):
     d.mkdir(parents=True, exist_ok=True)
 
 
@@ -213,7 +220,11 @@ class SamplingConfig:
 @dataclass
 class IngestionConfig:
     poll_interval_seconds: float = 5.0
+    # Prose sources. `.dlg` is deliberately NOT here: dialogue files go
+    # through a different parser and a different knowledge base, and are
+    # discovered from INTERACTIONS_DIR rather than mixed in with prose.
     supported_extensions: tuple = (".pdf", ".txt", ".md")
+    dialogue_extensions: tuple = (".dlg",)
     retrain_tokenizer_every_n_docs: int = 25
     auto_train_every_n_docs: int = 5
     # Processes used for text extraction in a batch ingest. 0 = one per core.
