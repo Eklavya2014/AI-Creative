@@ -29,6 +29,7 @@ from pathlib import Path
 from typing import Iterator
 
 from pattern_learner.config import STATE_DB
+from pattern_learner.dbschema import apply_schema
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS ingested_files (
@@ -88,7 +89,7 @@ def _open(path: Path) -> sqlite3.Connection:
     conn = sqlite3.connect(str(path), timeout=30.0)
     conn.execute("PRAGMA journal_mode=WAL")
     conn.execute("PRAGMA synchronous=NORMAL")
-    conn.executescript(SCHEMA)
+    apply_schema(conn, SCHEMA)
     conn.commit()
     return conn
 

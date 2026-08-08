@@ -30,6 +30,7 @@ from pathlib import Path
 from typing import Iterator
 
 import pattern_learner.config as config
+from pattern_learner.dbschema import apply_schema
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS concepts (
@@ -96,7 +97,7 @@ def connect() -> Iterator[sqlite3.Connection]:
     path.parent.mkdir(parents=True, exist_ok=True)
     conn = sqlite3.connect(path)
     try:
-        conn.executescript(SCHEMA)
+        apply_schema(conn, SCHEMA)
         conn.execute("PRAGMA journal_mode=WAL")
         conn.execute("PRAGMA synchronous=NORMAL")
         yield conn

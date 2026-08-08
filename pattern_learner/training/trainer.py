@@ -190,6 +190,62 @@ def evaluate(model: PatternLearnerTransformer, dataset: CorpusDataset,
     return total / count if count else None
 
 
+def _configure_threads(train_cfg: config.TrainingConfig, device_type: str) -> None:
+    """Give the run every core it is allowed to use.
+
+    `TrainingConfig.num_threads` documented a thread count that nothing read.
+    Meanwhile the MPS branch pinned torch to 4 threads regardless of the
+    machine -- on a 14-core box that throttled the host-side half of every
+    step (data collation, optimizer bookkeeping) for no benefit.
+    """
+    requested = int(getattr(train_cfg, "num_threads", 0) or 0)
+    if requested <= 0:
+        if "OMP_NUM_THREADS" in os.environ:
+            return   # the caller has already chosen; don't fight them
+        requested = os.cpu_count() or 1
+    try:
+        torch.set_num_threads(requested)
+    except RuntimeError:
+        return
+    logger.info("using %d torch threads for training", torch.get_num_threads())
+
+    if device_type == "cuda":
+        torch.backends.cudnn.benchmark = True
+        # TF32 matmuls: roughly a 2-3x speedup on Ampere and later, at a
+        # precision loss that is immaterial next to the noise in SGD.
+        torch.set_float32_matmul_precision("high")
+
+
+def _configure_precision(train_cfg: config.TrainingConfig, device_type: str):
+    """Resolve the autocast settings for this device.
+
+    Returns `(enabled, dtype, grad_scaler)`. Only fp16 needs a gradient
+    scaler; bfloat16 carries fp32's exponent range, so gradients neither
+    overflow nor flush to zero and scaling would be pure overhead.
+
+    Both `TrainingConfig.amp` and `use_mixed_precision` turn this on --
+    `amp` was documented as the CPU/ARM knob but was never read by anything,
+    and mixed precision was hard-gated to CUDA, so on this machine there was
+    no combination of settings that enabled it.
+    """
+    requested = bool(getattr(train_cfg, "amp", False)) or bool(train_cfg.use_mixed_precision)
+    if not requested:
+        return False, torch.float32, None
+
+    if device_type == "cuda" and torch.cuda.is_available():
+        if torch.cuda.is_bf16_supported():
+            return True, torch.bfloat16, None
+        return True, torch.float16, torch.amp.GradScaler("cuda", enabled=True)
+    if device_type in ("mps", "cpu"):
+        # bf16 autocast is supported on both, but throughput depends on the
+        # chip (AVX-512 / recent ARM win, older hardware does not), which is
+        # why this stays opt-in rather than defaulting on.
+        return True, torch.bfloat16, None
+
+    logger.warning("mixed precision requested but unavailable on %s; using fp32", device_type)
+    return False, torch.float32, None
+
+
 def train(max_steps: int | None = None, val_fraction: float = 0.1) -> dict:
     """Run one continual-learning pass over the corpus and return summary
     stats. Safe to call repeatedly as the corpus grows -- it always resumes
@@ -197,26 +253,19 @@ def train(max_steps: int | None = None, val_fraction: float = 0.1) -> dict:
     tokenizer = PatternTokenizer()
     train_cfg = config.TRAIN
     device = config.DEVICE
-    device_type = "cuda" if str(device).startswith("cuda") else "cpu"
-    use_amp = bool(train_cfg.use_mixed_precision) and device_type == "cuda" and torch.cuda.is_available()
+    # The real device family, not a cuda/cpu binary. Getting this wrong sent
+    # every Apple-silicon run down the "cpu" branch, which capped it at 4
+    # threads and made autocast unreachable.
+    device_type = str(device).split(":")[0]
 
-    if torch.cuda.is_available():
-        torch.backends.cudnn.benchmark = True
-    elif device_type == "cpu":
-        # PyTorch defaults to a single thread in some container environments,
-        # which halves throughput on a 2-core box for no reason. Use every
-        # core unless the caller has already chosen a thread count.
-        cores = os.cpu_count() or 1
-        if torch.get_num_threads() < cores and "OMP_NUM_THREADS" not in os.environ:
-            torch.set_num_threads(cores)
-            logger.info("using %d CPU threads for training", cores)
-    else:
-        try:
-            torch.set_num_threads(max(1, min(4, os.cpu_count() or 1)))
-            torch.set_num_interop_threads(1)
-            torch.backends.mkldnn.enabled = True
-        except RuntimeError:
-            pass
+    # A run that cannot be reproduced cannot be compared against the run
+    # before it, which is the whole point of logging loss over time.
+    # TrainingConfig.seed has been in the config since the beginning and was
+    # never actually applied to anything.
+    torch.manual_seed(train_cfg.seed)
+
+    _configure_threads(train_cfg, device_type)
+    use_amp, autocast_dtype, scaler = _configure_precision(train_cfg, device_type)
 
     # Hold out a validation split when the corpus is big enough to spare
     # one; otherwise train on everything and report no validation number
@@ -228,8 +277,6 @@ def train(max_steps: int | None = None, val_fraction: float = 0.1) -> dict:
     except ValueError:
         dataset = CorpusDataset(tokenizer, split="all")
         val_dataset = None
-    if str(device).startswith("cpu"):
-        val_dataset = None
     # On a small/early corpus, len(dataset) can be smaller than the
     # configured batch size. drop_last=True combined with batch_size >
     # len(dataset) would silently yield zero batches per epoch and spin the
@@ -238,18 +285,38 @@ def train(max_steps: int | None = None, val_fraction: float = 0.1) -> dict:
     # there's more than one full batch available.
     effective_batch_size = max(1, min(train_cfg.batch_size, len(dataset)))
     drop_last = len(dataset) > effective_batch_size
+    # Shuffling used to be switched off on CPU, and the validation split
+    # discarded there too. Neither was a speed trade: the dataset is an
+    # in-memory tensor, so shuffling is an index permutation, and dropping
+    # validation also silently disabled early stopping -- leaving CPU runs to
+    # train past the point where they were still learning anything, with no
+    # number in the log that would have shown it.
     loader = DataLoader(
         dataset,
         batch_size=effective_batch_size,
-        shuffle=not str(device).startswith("cpu"),
+        shuffle=True,
         drop_last=drop_last,
     )
 
     model, start_step, optimizer_state = load_or_init_model(
         tokenizer, with_optimizer_state=True
     )
-    optimizer = torch.optim.AdamW(model.parameters(), lr=train_cfg.learning_rate,
-                                   weight_decay=train_cfg.weight_decay)
+    # fused AdamW folds the whole parameter update into one CUDA kernel
+    # instead of a per-tensor loop; `foreach` is the same idea for the other
+    # backends. Both are strictly faster where supported and numerically
+    # equivalent, so the only reason to pass them explicitly is that torch
+    # will not always pick them by default.
+    adamw_kwargs = {}
+    if device_type == "cuda":
+        adamw_kwargs["fused"] = True
+    elif device_type != "mps":
+        adamw_kwargs["foreach"] = True
+    try:
+        optimizer = torch.optim.AdamW(model.parameters(), lr=train_cfg.learning_rate,
+                                       weight_decay=train_cfg.weight_decay, **adamw_kwargs)
+    except (RuntimeError, ValueError):
+        optimizer = torch.optim.AdamW(model.parameters(), lr=train_cfg.learning_rate,
+                                       weight_decay=train_cfg.weight_decay)
     # Every checkpoint has always stored optimizer_state, but nothing ever
     # read it back -- so each continual-learning pass silently restarted
     # AdamW's moment estimates from zero and spent its first steps
@@ -263,12 +330,16 @@ def train(max_steps: int | None = None, val_fraction: float = 0.1) -> dict:
 
     max_steps = max_steps or train_cfg.max_steps_per_run
     accum_steps = max(1, int(train_cfg.gradient_accumulation_steps))
-    scaler = torch.cuda.amp.GradScaler(enabled=use_amp) if use_amp else None
-    autocast_dtype = torch.float16 if device_type == "cuda" else torch.bfloat16
-    autocast_context = torch.autocast(device_type=device_type, enabled=use_amp, dtype=autocast_dtype)
+    autocast_context = torch.autocast(device_type=device_type, enabled=use_amp,
+                                       dtype=autocast_dtype)
     model.train()
     step = start_step
-    losses = []
+    # Loss values are kept as detached device tensors and only pulled across
+    # to the host when something actually prints them. `loss.item()` on every
+    # optimizer step forces a full device-to-host sync, which stalls the
+    # pipeline: the CPU waits for the GPU to finish the step it just queued
+    # instead of queueing the next one.
+    losses: list[torch.Tensor] = []
     t0 = time.time()
 
     optimizer_updates = 0
@@ -277,12 +348,73 @@ def train(max_steps: int | None = None, val_fraction: float = 0.1) -> dict:
     best_val = float("inf")
     evals_without_improvement = 0
     stopped_early = False
+    best_step = start_step
+    best_state: dict[str, torch.Tensor] | None = None
+
+    # The end-of-epoch flush below used to be a verbatim copy of the whole
+    # optimizer-update-and-checkpoint body. Two copies of the early-stopping
+    # logic is two places to fix every time it changes, so both now call
+    # these.
+
+    def _apply_gradients() -> None:
+        if scaler is not None:
+            scaler.unscale_(optimizer)
+            torch.nn.utils.clip_grad_norm_(model.parameters(), train_cfg.grad_clip)
+            scaler.step(optimizer)
+            scaler.update()
+        else:
+            torch.nn.utils.clip_grad_norm_(model.parameters(), train_cfg.grad_clip)
+            optimizer.step()
+        optimizer.zero_grad(set_to_none=True)
+
+    def _checkpoint_and_evaluate(lr: float) -> None:
+        nonlocal best_val, best_step, best_state, evals_without_improvement, stopped_early
+
+        save_checkpoint(model, optimizer, step)
+        window = losses[-50:]
+        recent = torch.stack(window).mean().item()
+        val_loss = evaluate(model, val_dataset, effective_batch_size) if val_dataset else None
+        _log({"step": step, "loss": recent, "val_loss": val_loss,
+              "lr": lr, "elapsed_s": time.time() - t0})
+        msg = f"step {step}: train loss {recent:.4f}"
+        if val_loss is not None:
+            msg += f", val loss {val_loss:.4f} (val ppl {math.exp(val_loss):.1f})"
+        logger.info(msg)
+
+        # Early stopping on held-out loss. Training loss keeps falling long
+        # after the model has stopped learning language and started reciting
+        # the corpus; validation loss is what actually turns around at that
+        # point, so it is the signal worth stopping on.
+        if val_loss is None or not train_cfg.early_stopping:
+            return
+        if val_loss < best_val - 1e-4:
+            best_val = val_loss
+            best_step = step
+            # Keep the weights that earned this score. Early stopping fires
+            # `patience` evaluations *after* the best model, and the run then
+            # saved whatever was current -- so the checkpoint left on disk was
+            # reliably a worse model than one the run had already produced,
+            # which defeats the point of stopping early at all.
+            best_state = {k: v.detach().to("cpu", copy=True)
+                          for k, v in model.state_dict().items()}
+            evals_without_improvement = 0
+            return
+
+        evals_without_improvement += 1
+        if evals_without_improvement >= train_cfg.early_stopping_patience:
+            logger.info(
+                "early stop at step %d: validation loss has not improved "
+                "in %d evaluations (best %.4f at step %d). Continuing would "
+                "trade generalization for memorization.",
+                step, evals_without_improvement, best_val, best_step,
+            )
+            stopped_early = True
 
     while optimizer_updates < max_steps and not stopped_early:
         for x, y in loader:
             if optimizer_updates >= max_steps or stopped_early:
                 break
-            x, y = x.to(device), y.to(device)
+            x, y = x.to(device, non_blocking=True), y.to(device, non_blocking=True)
 
             # Schedule over progress within THIS run, not the cumulative
             # step count. Passing the global `step` alongside a
@@ -307,17 +439,9 @@ def train(max_steps: int | None = None, val_fraction: float = 0.1) -> dict:
             micro_batches += 1
             batches_processed += 1
             if micro_batches % accum_steps == 0:
-                if scaler is not None:
-                    scaler.unscale_(optimizer)
-                    torch.nn.utils.clip_grad_norm_(model.parameters(), train_cfg.grad_clip)
-                    scaler.step(optimizer)
-                    scaler.update()
-                else:
-                    torch.nn.utils.clip_grad_norm_(model.parameters(), train_cfg.grad_clip)
-                    optimizer.step()
-                optimizer.zero_grad(set_to_none=True)
+                _apply_gradients()
                 micro_batches = 0
-                losses.append(loss.item())
+                losses.append(loss.detach().float())
                 optimizer_updates += 1
                 step += 1
 
@@ -326,79 +450,39 @@ def train(max_steps: int | None = None, val_fraction: float = 0.1) -> dict:
                 # batch would fire repeatedly for the same step whenever
                 # gradient accumulation is enabled.
                 if step % train_cfg.checkpoint_every == 0 and losses:
-                    save_checkpoint(model, optimizer, step)
-                    recent = sum(losses[-50:]) / len(losses[-50:])
-                    val_loss = evaluate(model, val_dataset, effective_batch_size) if val_dataset else None
-                    _log({"step": step, "loss": recent, "val_loss": val_loss,
-                          "lr": lr, "elapsed_s": time.time() - t0})
-                    msg = f"step {step}: train loss {recent:.4f}"
-                    if val_loss is not None:
-                        msg += f", val loss {val_loss:.4f} (val ppl {math.exp(val_loss):.1f})"
-                    logger.info(msg)
-
-                    # Early stopping on held-out loss. Training loss keeps
-                    # falling long after the model has stopped learning
-                    # language and started reciting the corpus; validation
-                    # loss is what actually turns around at that point, so
-                    # it is the signal worth stopping on.
-                    if val_loss is not None and train_cfg.early_stopping:
-                        if val_loss < best_val - 1e-4:
-                            best_val = val_loss
-                            evals_without_improvement = 0
-                        else:
-                            evals_without_improvement += 1
-                            if evals_without_improvement >= train_cfg.early_stopping_patience:
-                                logger.info(
-                                    "early stop at step %d: validation loss has not improved "
-                                    "in %d evaluations (best %.4f). Continuing would trade "
-                                    "generalization for memorization.",
-                                    step, evals_without_improvement, best_val,
-                                )
-                                stopped_early = True
+                    _checkpoint_and_evaluate(lr)
+                elif step % train_cfg.log_every == 0 and losses:
+                    # A progress line between checkpoints. log_every has been
+                    # in the config since the start and was never read, so a
+                    # run at the default checkpoint interval showed nothing
+                    # at all for its first 250 steps.
+                    window = losses[-train_cfg.log_every:]
+                    logger.info(
+                        "step %d: train loss %.4f (lr %.2e, %.2fs/step)",
+                        step, torch.stack(window).mean().item(), lr,
+                        (time.time() - t0) / max(1, optimizer_updates),
+                    )
 
         if micro_batches > 0 and optimizer_updates < max_steps and not stopped_early:
-            if scaler is not None:
-                scaler.unscale_(optimizer)
-                torch.nn.utils.clip_grad_norm_(model.parameters(), train_cfg.grad_clip)
-                scaler.step(optimizer)
-                scaler.update()
-            else:
-                torch.nn.utils.clip_grad_norm_(model.parameters(), train_cfg.grad_clip)
-                optimizer.step()
-            optimizer.zero_grad(set_to_none=True)
+            _apply_gradients()
             micro_batches = 0
-            losses.append(loss.item())
+            losses.append(loss.detach().float())
             optimizer_updates += 1
             step += 1
 
             if step % train_cfg.checkpoint_every == 0 and losses:
-                save_checkpoint(model, optimizer, step)
-                recent = sum(losses[-50:]) / len(losses[-50:])
-                val_loss = evaluate(model, val_dataset, effective_batch_size) if val_dataset else None
-                _log({"step": step, "loss": recent, "val_loss": val_loss,
-                      "lr": lr, "elapsed_s": time.time() - t0})
-                msg = f"step {step}: train loss {recent:.4f}"
-                if val_loss is not None:
-                    msg += f", val loss {val_loss:.4f} (val ppl {math.exp(val_loss):.1f})"
-                logger.info(msg)
+                _checkpoint_and_evaluate(lr)
 
-                if val_loss is not None and train_cfg.early_stopping:
-                    if val_loss < best_val - 1e-4:
-                        best_val = val_loss
-                        evals_without_improvement = 0
-                    else:
-                        evals_without_improvement += 1
-                        if evals_without_improvement >= train_cfg.early_stopping_patience:
-                            logger.info(
-                                "early stop at step %d: validation loss has not improved "
-                                "in %d evaluations (best %.4f). Continuing would trade "
-                                "generalization for memorization.",
-                                step, evals_without_improvement, best_val,
-                            )
-                            stopped_early = True
+    # Restoring the best weights is what makes the saved model the best one
+    # the run found, rather than the last one it happened to compute.
+    if stopped_early and best_state is not None:
+        model.load_state_dict({k: v.to(device) for k, v in best_state.items()})
+        logger.info("restored the best checkpoint (step %d, val loss %.4f)",
+                     best_step, best_val)
+        step = best_step
 
     save_checkpoint(model, optimizer, step)
-    final_loss = sum(losses[-50:]) / len(losses[-50:]) if losses else None
+    final_loss = torch.stack(losses[-50:]).mean().item() if losses else None
     final_val = evaluate(model, val_dataset, effective_batch_size) if val_dataset else None
     summary = {
         "start_step": start_step,
@@ -410,10 +494,15 @@ def train(max_steps: int | None = None, val_fraction: float = 0.1) -> dict:
         "val_loss": final_val,
         "val_perplexity": math.exp(final_val) if final_val is not None else None,
         "best_val_loss": best_val if best_val != float("inf") else None,
+        "best_step": best_step if best_state is not None else None,
         "stopped_early": stopped_early,
         "elapsed_s": time.time() - t0,
+        "seconds_per_step": (time.time() - t0) / optimizer_updates if optimizer_updates else None,
         "train_chunks": len(dataset),
         "val_chunks": len(val_dataset) if val_dataset else 0,
+        "device": str(device),
+        "mixed_precision": str(autocast_dtype).replace("torch.", "") if use_amp else None,
+        "random_offsets": getattr(dataset, "random_offsets", False),
     }
     _log({"event": "run_complete", **summary})
     return summary

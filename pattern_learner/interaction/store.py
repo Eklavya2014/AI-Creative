@@ -32,6 +32,7 @@ from contextlib import contextmanager
 from typing import Iterable, Iterator
 
 import pattern_learner.config as config
+from pattern_learner.dbschema import apply_schema
 from pattern_learner.interaction.format import ASK, CONTENT_TAGS, Conversation
 
 SCHEMA = """
@@ -98,7 +99,7 @@ def connect() -> Iterator[sqlite3.Connection]:
     config.INTERACTION_DB.parent.mkdir(parents=True, exist_ok=True)
     conn = sqlite3.connect(config.INTERACTION_DB)
     try:
-        conn.executescript(SCHEMA)
+        apply_schema(conn, SCHEMA)
         # WAL with a relaxed sync mode: this database is a derived artifact
         # that re-ingesting regenerates, so a little crash-durability is a
         # fine trade for a large bulk-write speedup.

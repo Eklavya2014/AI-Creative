@@ -197,15 +197,20 @@ class TrainingConfig:
     # Checkpointing is a full serialize-and-fsync of the model + optimizer.
     # At the default checkpoint_every it is a rounding error; if you drop
     # that to every few steps on a big model it stops being one.
-    num_threads: int = 0             # 0 = leave torch's default thread count
-    # bfloat16 autocast on CPU is a solid speedup on AVX-512 / recent ARM,
-    # but is arch-dependent enough that it stays opt-in.
+    num_threads: int = 0             # 0 = one per core (OMP_NUM_THREADS wins if set)
+    # bfloat16 autocast, on whichever backend is in use (CUDA, MPS or CPU).
+    # A solid speedup on AVX-512 / recent ARM / Apple silicon, but
+    # arch-dependent enough that it stays opt-in: measure a short run both
+    # ways before leaving it on.
     amp: bool = False
     # Sample training windows at random offsets instead of only at fixed
     # context_length boundaries. Same cost per step, strictly more of the
     # corpus visible to the model (a chunk boundary otherwise permanently
-    # hides every window that straddles it).
+    # hides every window that straddles it -- at context_length 256 that is
+    # 255 of every 256 windows in the corpus). Validation ignores this and
+    # always uses fixed boundaries, so its loss stays comparable run to run.
     random_offsets: bool = True
+    # Steps between progress lines. Checkpoints always log regardless.
     log_every: int = 50
 
 

@@ -12,6 +12,17 @@ Random chunk selection would place validation text immediately adjacent to
 training text from the same document, and with a corpus this small the
 model can memorize its way across that boundary -- making validation loss
 look far better than the model's actual ability to generalize.
+
+Training windows are drawn at random offsets (`TrainingConfig.random_offsets`)
+rather than only at multiples of context_length. Cutting the corpus at fixed
+boundaries makes every window that straddles one permanently invisible: at a
+256-token context the model only ever sees 1 of every 256 possible windows,
+and it sees those same ones on every epoch. Random offsets cost nothing per
+step -- the same number of tokens is read -- and turn a few thousand distinct
+training windows into effectively the whole corpus, which is the difference
+between memorizing a fixed set of passages and learning the text. Validation
+deliberately keeps the fixed boundaries so its loss stays comparable across
+evaluations.
 """
 from __future__ import annotations
 
@@ -144,6 +155,8 @@ class CorpusDataset(Dataset):
         corpus_path=None,
         split: str = "all",
         val_fraction: float = 0.1,
+        random_offsets: bool | None = None,
+        generator: torch.Generator | None = None,
     ):
         # Resolved against the config module at call time rather than bound
         # as default parameter values at import time, so callers and tests
@@ -184,10 +197,31 @@ class CorpusDataset(Dataset):
         end_token = end_chunk * context_length + 1
         self.ids = torch.tensor(ids[start_token:end_token], dtype=torch.long)
 
+        # Random offsets are a training-time device only. Validation must
+        # score the same windows on every evaluation, or the number moves
+        # for reasons that have nothing to do with the model and early
+        # stopping ends up reacting to sampling noise.
+        if random_offsets is None:
+            random_offsets = bool(getattr(config.TRAIN, "random_offsets", False))
+        self.random_offsets = bool(random_offsets) and split != "val"
+        self._generator = generator
+        # Largest start index that still leaves a full window plus its
+        # shifted target. Fixed-boundary indexing only ever reaches
+        # (n_chunks - 1) * context_length, so this exposes the windows that
+        # straddle a chunk boundary -- with a 256-token context that is
+        # roughly 255 of every 256 possible windows the corpus contains,
+        # and they were previously unreachable.
+        self._max_start = max(0, self.ids.numel() - context_length - 1)
+
     def __len__(self) -> int:
         return self.n_chunks
 
     def __getitem__(self, idx: int) -> tuple[torch.Tensor, torch.Tensor]:
-        start = idx * self.context_length
+        if self.random_offsets and self._max_start > 0:
+            start = int(torch.randint(
+                self._max_start + 1, (1,), generator=self._generator
+            ).item())
+        else:
+            start = idx * self.context_length
         chunk = self.ids[start : start + self.context_length + 1]
         return chunk[:-1], chunk[1:]

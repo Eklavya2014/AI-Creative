@@ -28,6 +28,7 @@ from contextlib import contextmanager
 from typing import Iterable, Iterator
 
 import pattern_learner.config as config
+from pattern_learner.dbschema import apply_schema
 from pattern_learner.grammar.seed_rules import (
     ALL_RULES,
     CONFUSABLE_TESTS,
@@ -121,9 +122,21 @@ SEED_VERSION = "2"
 
 @contextmanager
 def connect() -> Iterator[sqlite3.Connection]:
+    config.GRAMMAR_DB.parent.mkdir(parents=True, exist_ok=True)
     conn = sqlite3.connect(config.GRAMMAR_DB)
     try:
-        conn.executescript(SCHEMA)
+        # grammar_rules is regenerable: every row in it comes from
+        # seed_rules.py, so a database written against an older column
+        # layout is rebuilt rather than migrated. The learned statistical
+        # tables (pos_ngrams, dependency_patterns, ...) are accumulated from
+        # ingested text and are carried across instead.
+        rebuilt = apply_schema(conn, SCHEMA, regenerable={"grammar_rules"})
+        if "grammar_rules" in rebuilt:
+            # The rules are gone; drop the marker so ensure_seeded refills
+            # them instead of trusting a version that no longer describes
+            # the table's contents.
+            conn.execute("DELETE FROM learning_meta WHERE key = 'seed_version'")
+            conn.commit()
         # WAL plus a relaxed sync mode: this database is a rebuildable
         # derived artifact (re-ingesting regenerates it), so trading a
         # little crash-durability for a large bulk-write speedup is the
