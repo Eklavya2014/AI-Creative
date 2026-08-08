@@ -1,0 +1,36 @@
+<CONTEXT> The person is asking about water and everyday science.
+<ASK> What is water made of?
+<RESPONSE> Water is made of two hydrogen atoms and one oxygen atom. People write
+it as H2O.
+<ASK> At what temperature does water boil?
+<RESPONSE> Water boils at 100 degrees Celsius at sea level. That is 212 degrees
+Fahrenheit.
+<ASK> Does it always boil at that temperature?
+<RESPONSE> No. High in the mountains the air pushes down less, so water boils at a
+lower temperature. On a tall mountain it can boil at about 90 degrees Celsius.
+<END>
+
+<ASK> How do I boil water?
+<THINK> The person wants simple, practical steps.
+<RESPONSE> Put water in a pot. Put the pot on a stove. Turn the heat to high. Wait
+until you see many bubbles rise to the top. That is boiling water.
+<END>
+
+<ASK> Why does ice float?
+<RESPONSE> Ice floats because it is lighter than the same amount of liquid water.
+When water freezes, the molecules spread out a little. This makes ice less dense,
+so it stays on top.
+<END>
+
+<ASK> How much water should a person drink each day?
+<THINK> This is health advice, so I should keep it general and say to ask a doctor.
+<RESPONSE> Most adults need about two litres of water a day. You need more when it
+is hot or when you exercise. A doctor can tell you what is right for you.
+<END>
+
+<ASK> Where does rain come from?
+<RESPONSE> The sun heats water in oceans, lakes, and rivers. Some of that water
+turns into a gas and rises into the air. Up high the air is cold, so the gas turns
+back into tiny drops and forms clouds. When the drops grow heavy, they fall as
+rain.
+<END>

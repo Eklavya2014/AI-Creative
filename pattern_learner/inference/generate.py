@@ -9,6 +9,8 @@ at an end-of-sequence token or a length budget.
 """
 from __future__ import annotations
 
+from typing import Iterable
+
 import torch
 
 import pattern_learner.config as config
@@ -30,6 +32,7 @@ def generate(
     top_k: int | None = None,
     top_p: float | None = None,
     seed: int | None = None,
+    stop_ids: Iterable[int] | None = None,
 ) -> str:
     # Resolved against config.SAMPLING at call time rather than bound as
     # default parameter values, so a caller can change config.SAMPLING at
@@ -59,11 +62,18 @@ def generate(
     generated: list[int] = []
     next_logits = logits[:, -1, :]
 
+    # Any of these ends generation. `eos` always does; a caller answering a
+    # question also passes the dialogue role tokens, so a reply stops at its
+    # own turn boundary instead of running on into an invented next question.
+    stops = {tokenizer.eos_id}
+    if stop_ids:
+        stops.update(i for i in stop_ids if i is not None)
+
     for _ in range(max_new_tokens):
         next_token = sample_next_token(next_logits, temperature=temperature, top_k=top_k,
                                         top_p=top_p, generator=generator)
         token_id = next_token.item()
-        if token_id == tokenizer.eos_id:
+        if token_id in stops:
             break
         generated.append(token_id)
 

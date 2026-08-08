@@ -19,7 +19,21 @@ from pattern_learner.config import CORPUS_FILE, MODEL, TOKENIZER_PATH
 
 logger = logging.getLogger("pattern_learner.tokenizer")
 
-SPECIAL_TOKENS = ["<|pad|>", "<|bos|>", "<|eos|>", "<|unk|>"]
+from pattern_learner.interaction.format import SPECIAL_TOKENS as ROLE_SPECIAL_TOKENS
+
+# Structural tokens the model must be able to see as single symbols.
+#
+# The role tokens matter as much as pad/bos/eos. Byte-level BPE would
+# otherwise shred "<|response|>" into half a dozen subword fragments, and
+# the boundary between "the user asked" and "I am answering" -- the entire
+# point of the dialogue format -- would be invisible to the model. Declared
+# as special tokens they are atomic, get their own ids, and can never be
+# split or merged into neighbouring text.
+#
+# Order matters only in that it must stay stable: these occupy the lowest
+# token ids, so reordering them would silently invalidate every existing
+# checkpoint's embedding table.
+SPECIAL_TOKENS = ["<|pad|>", "<|bos|>", "<|eos|>", "<|unk|>"] + list(ROLE_SPECIAL_TOKENS)
 
 
 def train_tokenizer(corpus_path: Path = CORPUS_FILE, vocab_size: int = MODEL.vocab_size,

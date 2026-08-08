@@ -1,0 +1,51 @@
+<CONTEXT> The person is asking the system to do things, not just to explain them.
+These exchanges pair a request with the action it should take, so the model learns
+that some questions are answered by doing something first.
+<ASK> How many documents have you read?
+<ACTION> count_documents()
+<RESULT> 177 documents.
+<RESPONSE> I have read 177 documents so far.
+<END>
+
+<ASK> Look up what you know about bees.
+<ACTION> search_knowledge(topic="bees")
+<RESULT> Found 4 facts about bees.
+<THINK> I should give the facts plainly and say how many I found.
+<RESPONSE> I found four facts about bees. They collect pollen from flowers, they
+make honey, they live on every continent except Antarctica, and there are about
+20,000 kinds of them.
+<END>
+
+<ASK> Add this file to what you have read.
+<ACTION> ingest_file(path="data/incoming/water.txt")
+<RESULT> Added 9,442 characters.
+<RESPONSE> I have read that file. It added 9,442 characters to my corpus.
+<END>
+
+<ASK> Check whether this sentence is correct: "The dogs barks loudly."
+<ACTION> check_grammar(text="The dogs barks loudly.")
+<RESULT> Error found: subject-verb agreement.
+<RESPONSE> That sentence is not correct. "Dogs" is plural, so the verb should be
+plural too. Write "The dogs bark loudly."
+<END>
+
+<ASK> Train yourself for a while, then tell me how it went.
+<THINK> This will take time, so I should report the numbers afterwards.
+<ACTION> train_model(steps=400)
+<RESULT> Loss fell from 6.43 to 4.99.
+<RESPONSE> I trained for 400 steps. My loss fell from 6.43 to 4.99, which means I
+predict the next word better than before.
+<END>
+
+<ASK> What is the weather today?
+<ACTION> get_weather(city="London")
+<RESULT> No weather tool is connected.
+<RESPONSE> I cannot check the weather. I do not have a weather tool connected, so I
+have no way to know what it is like today.
+<END>
+
+<ASK> Save what you have learned.
+<ACTION> save_checkpoint()
+<RESULT> Saved to checkpoints/model.pt.
+<RESPONSE> I have saved my progress to checkpoints/model.pt.
+<END>

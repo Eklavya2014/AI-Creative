@@ -12,7 +12,12 @@ Learning from documents:
 
 Using what it learned:
     python -m pattern_learner.cli generate "prompt..."   # sample text from the model
+    python -m pattern_learner.cli respond "How do I boil water?"   # answer a question
     python -m pattern_learner.cli check                  # score the model's own output
+
+Teaching it how to interact (data/interactions/*.dlg):
+    python -m pattern_learner.cli validate-dialogues     # lint the dialogue files
+    python -m pattern_learner.cli interactions           # what it knows about turns
 
 Inspecting what it knows about grammar:
     python -m pattern_learner.cli grammar-check "Their going to they're house."
@@ -39,7 +44,14 @@ def cmd_ingest(args: argparse.Namespace) -> None:
     from pattern_learner.config import INCOMING_DIR
     from pattern_learner.ingestion.pipeline import ingest_folder
 
+    from pattern_learner.interaction.ingest import ingest_dialogues
+
     results = ingest_folder(INCOMING_DIR, workers=getattr(args, "workers", None))
+    # Dialogue files go through their own parser and knowledge base, but land
+    # in the same training corpus, so one `ingest` covers both kinds of input.
+    if not getattr(args, "no_dialogues", False):
+        results = results + ingest_dialogues()
+
     new = [r for r in results if not r.skipped and r.error is None]
     skipped = [r for r in results if r.skipped]
     errored = [r for r in results if r.error]
@@ -49,6 +61,9 @@ def cmd_ingest(args: argparse.Namespace) -> None:
         print(f"  + {r.path.name}  ({r.chars_added:,} chars)")
     for r in errored:
         print(f"  ! {r.path.name}: {r.error}")
+    if errored:
+        print("\nA malformed dialogue file is skipped rather than half-learned; "
+              "run `validate-dialogues` for details.")
 
 
 def cmd_fetch(args: argparse.Namespace) -> None:
@@ -69,6 +84,90 @@ def cmd_fetch(args: argparse.Namespace) -> None:
     if summary["failed_titles"]:
         print(f"  network failures: {', '.join(summary['failed_titles'])}")
     print(f"\nNext: python -m pattern_learner.cli ingest")
+
+
+def cmd_validate_dialogues(args: argparse.Namespace) -> None:
+    from pattern_learner.config import INTERACTIONS_DIR
+    from pattern_learner.interaction.ingest import validate_folder
+
+    ok, failures = validate_folder()
+    if not ok and not failures:
+        print(f"No .dlg files found in {INTERACTIONS_DIR}.")
+        return
+
+    for path, n in ok:
+        print(f"  ok   {path.name}  ({n} conversation{'s' if n != 1 else ''})")
+    for path, msg in failures:
+        print(f"  FAIL {path.name}: {msg}")
+
+    print(f"\n{len(ok)} valid, {len(failures)} invalid.")
+    if failures:
+        sys.exit(1)
+
+
+def cmd_interactions(args: argparse.Namespace) -> None:
+    from pattern_learner.interaction import store
+
+    s = store.stats()
+    print("Interaction knowledge base:")
+    for key in ("conversations", "turns", "exchanges_seen", "distinct_actions",
+                "role_transitions"):
+        print(f"  {key}: {s[key]:,}")
+
+    if s["turns_by_role"]:
+        print("\nTurns by role:")
+        for role, count in sorted(s["turns_by_role"].items(), key=lambda kv: -kv[1]):
+            print(f"  {role:<10} {count:,}")
+
+    transitions = store.top_transitions(args.limit)
+    if transitions:
+        print("\nMost common role transitions (the shape of an interaction):")
+        for from_role, to_role, count in transitions:
+            print(f"  {from_role:>8} -> {to_role:<10} x{count}")
+
+    actions = store.top_actions(args.limit)
+    if actions:
+        print("\nActions it has been taught:")
+        for name, arity, count, example in actions:
+            print(f"  {name}/{arity}  x{count}   e.g. {example or ''}")
+
+    samples = store.sample_exchanges(args.examples)
+    if samples:
+        print("\nExample exchanges:")
+        for ask, response in samples:
+            print(f"  ASK      {ask}")
+            print(f"  RESPONSE {response}\n")
+
+
+def cmd_respond(args: argparse.Namespace) -> None:
+    from pattern_learner.config import MODEL_CHECKPOINT
+    from pattern_learner.interaction.respond import DialogueUnsupported, respond
+    from pattern_learner.tokenizer.tokenizer_wrapper import PatternTokenizer
+    from pattern_learner.training.trainer import load_or_init_model
+
+    if not MODEL_CHECKPOINT.exists():
+        print("No trained model checkpoint yet -- run `train` first.", file=sys.stderr)
+        sys.exit(1)
+
+    tokenizer = PatternTokenizer()
+    model, step = load_or_init_model(tokenizer)
+    print(f"(model at training step {step})")
+
+    try:
+        reply = respond(
+            model, tokenizer, args.question,
+            context=args.context,
+            max_new_tokens=args.max_new_tokens,
+            temperature=args.temperature,
+            top_k=args.top_k,
+            top_p=args.top_p,
+            seed=args.seed,
+        )
+    except DialogueUnsupported as exc:
+        print(f"{exc}", file=sys.stderr)
+        sys.exit(2)
+
+    print(reply if reply else "(the model produced an empty reply)")
 
 
 def cmd_watch(args: argparse.Namespace) -> None:
@@ -352,10 +451,32 @@ def build_parser() -> argparse.ArgumentParser:
     p_fetch.add_argument("--delay", type=float, default=0.5, help="seconds between requests")
     p_fetch.set_defaults(func=cmd_fetch)
 
-    p_ingest = sub.add_parser("ingest", help="one-shot ingest of everything in data/incoming/")
+    p_ingest = sub.add_parser("ingest", help="one-shot ingest of data/incoming/ and data/interactions/")
     p_ingest.add_argument("--workers", type=int, default=None,
                            help="processes for text extraction (default: one per core)")
+    p_ingest.add_argument("--no-dialogues", action="store_true",
+                           help="skip data/interactions/*.dlg")
     p_ingest.set_defaults(func=cmd_ingest)
+
+    p_valdlg = sub.add_parser("validate-dialogues",
+                               help="check data/interactions/*.dlg for format errors")
+    p_valdlg.set_defaults(func=cmd_validate_dialogues)
+
+    p_inter = sub.add_parser("interactions",
+                              help="what the system has learned about interacting")
+    p_inter.add_argument("--limit", type=int, default=15)
+    p_inter.add_argument("--examples", type=int, default=3)
+    p_inter.set_defaults(func=cmd_interactions)
+
+    p_respond = sub.add_parser("respond", help="answer a question in the dialogue framing")
+    p_respond.add_argument("question", type=str)
+    p_respond.add_argument("--context", default=None, help="optional scene-setting")
+    p_respond.add_argument("--max-new-tokens", type=int, default=120)
+    p_respond.add_argument("--temperature", type=float, default=0.7)
+    p_respond.add_argument("--top-k", type=int, default=40)
+    p_respond.add_argument("--top-p", type=float, default=0.9)
+    p_respond.add_argument("--seed", type=int, default=None)
+    p_respond.set_defaults(func=cmd_respond)
 
     p_watch = sub.add_parser("watch", help="continuously watch data/incoming/ and learn from new files")
     p_watch.add_argument("--iterations", type=int, default=None, help="stop after N polls (for testing)")

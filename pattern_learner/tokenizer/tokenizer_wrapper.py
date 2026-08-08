@@ -33,6 +33,24 @@ class PatternTokenizer:
         self.eos_id = self._tok.token_to_id("<|eos|>")
         self.unk_id = self._tok.token_to_id("<|unk|>")
 
+        # Dialogue role tokens. These are None for a tokenizer trained
+        # before the interaction format existed, so every caller must treat
+        # a missing id as "this tokenizer predates dialogues" rather than
+        # assuming it's present -- retraining the tokenizer adds them.
+        from pattern_learner.interaction.format import END_TURN_TOKEN, ROLE_TOKENS
+
+        self.role_ids: dict[str, int] = {}
+        for role, token in ROLE_TOKENS.items():
+            token_id = self._tok.token_to_id(token)
+            if token_id is not None:
+                self.role_ids[role] = token_id
+        self.end_turn_id = self._tok.token_to_id(END_TURN_TOKEN)
+
+    @property
+    def supports_dialogue(self) -> bool:
+        """True when this tokenizer knows the dialogue role tokens."""
+        return self.end_turn_id is not None and bool(self.role_ids)
+
     @property
     def vocab_size(self) -> int:
         return self._tok.get_vocab_size()

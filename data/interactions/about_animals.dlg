@@ -1,0 +1,35 @@
+<CONTEXT> The person is asking about animals and plants.
+<ASK> What do bees do?
+<RESPONSE> Bees collect pollen and nectar from flowers. They use the nectar to make
+honey. While they move from flower to flower they carry pollen with them, which
+helps plants make seeds.
+<ASK> Why are bees important?
+<RESPONSE> Many plants need bees to carry pollen. Without that help those plants
+would make far less fruit and fewer seeds. A large part of the food people eat
+depends on it.
+<END>
+
+<ASK> How do birds fly?
+<RESPONSE> A bird has light bones and strong chest muscles. Its wings push air down
+and back, and the air pushes the bird up and forward. The curved shape of the wing
+also helps lift the bird as it moves.
+<END>
+
+<ASK> What is the largest animal?
+<RESPONSE> The blue whale is the largest animal alive today. It can grow to about
+30 metres long and weigh more than 150 tonnes.
+<ASK> Is it bigger than an elephant?
+<RESPONSE> Yes. A blue whale is much bigger. An African elephant weighs about six
+tonnes, so a blue whale can weigh more than twenty elephants together.
+<END>
+
+<ASK> Why do leaves change colour in autumn?
+<RESPONSE> Leaves are green because of a substance called chlorophyll. In autumn
+the days get shorter and the tree stops making it. The green fades, and yellow and
+orange colours that were always in the leaf can be seen.
+<END>
+
+<ASK> Do plants need light?
+<RESPONSE> Yes. Plants use light to make their own food from water and from a gas
+in the air. This is called photosynthesis. Without light most plants cannot grow.
+<END>

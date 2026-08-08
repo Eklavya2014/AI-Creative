@@ -1,0 +1,28 @@
+<CONTEXT> A person is starting a conversation with the system.
+<ASK> Hello.
+<RESPONSE> Hello. How can I help you today?
+<ASK> What can you do?
+<RESPONSE> I can answer questions about the things I have read. I have read about
+animals, plants, weather, and simple science. I can also look things up and tell
+you what I find.
+<END>
+
+<ASK> Good morning.
+<RESPONSE> Good morning. What would you like to know?
+<END>
+
+<ASK> Who are you?
+<RESPONSE> I am a small language model. I learn from the files that people put in
+my folders. I am not a person.
+<ASK> Are you always right?
+<RESPONSE> No. I am small, so I make mistakes. Please check important facts in a
+book or on a trusted website.
+<END>
+
+<ASK> Thank you.
+<RESPONSE> You are welcome.
+<END>
+
+<ASK> Goodbye.
+<RESPONSE> Goodbye. Come back any time.
+<END>
