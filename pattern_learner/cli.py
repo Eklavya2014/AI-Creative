@@ -1,6 +1,7 @@
 """
 Unified command-line entry point for the Pattern Learner system.
 
+    python -m pattern_learner.cli fetch                 # download a plain-English factual corpus
     python -m pattern_learner.cli ingest              # one-shot: process everything in data/incoming/
     python -m pattern_learner.cli watch                # long-running: keep watching + learning forever
     python -m pattern_learner.cli train-tokenizer       # (re)train the BPE tokenizer on the corpus
@@ -24,7 +25,7 @@ def cmd_ingest(args: argparse.Namespace) -> None:
     from pattern_learner.config import INCOMING_DIR
     from pattern_learner.ingestion.pipeline import ingest_folder
 
-    results = ingest_folder(INCOMING_DIR)
+    results = ingest_folder(INCOMING_DIR, workers=getattr(args, "workers", None))
     new = [r for r in results if not r.skipped and r.error is None]
     skipped = [r for r in results if r.skipped]
     errored = [r for r in results if r.error]
@@ -34,6 +35,26 @@ def cmd_ingest(args: argparse.Namespace) -> None:
         print(f"  + {r.path.name}  ({r.chars_added:,} chars)")
     for r in errored:
         print(f"  ! {r.path.name}: {r.error}")
+
+
+def cmd_fetch(args: argparse.Namespace) -> None:
+    from pattern_learner.ingestion.fetch import TOPICS, clear_incoming, fetch_corpus
+
+    if args.clean:
+        removed = clear_incoming()
+        print(f"Removed {removed} existing file(s) from data/incoming/.")
+
+    topics = TOPICS if args.topic is None else args.topic
+    summary = fetch_corpus(topics=topics, limit=args.limit, force=args.force,
+                            delay=args.delay)
+    print("\nFetch complete:")
+    for k in ("written", "skipped_existing", "missing_or_too_short", "failed", "total_chars"):
+        print(f"  {k}: {summary[k]:,}" if isinstance(summary[k], int) else f"  {k}: {summary[k]}")
+    if summary["missing_titles"]:
+        print(f"  no usable page for: {', '.join(summary['missing_titles'])}")
+    if summary["failed_titles"]:
+        print(f"  network failures: {', '.join(summary['failed_titles'])}")
+    print(f"\nNext: python -m pattern_learner.cli ingest")
 
 
 def cmd_watch(args: argparse.Namespace) -> None:
@@ -142,8 +163,20 @@ def cmd_grammar_rules(args: argparse.Namespace) -> None:
     from pattern_learner.grammar import store
     store.ensure_seeded()
     rows = store.get_rules_by_category(args.category)
-    for category, name, explanation, example in rows:
-        print(f"[{category}] {name}\n  {explanation}\n  e.g. {example}\n")
+    if not rows:
+        print(f"No rules in category {args.category!r}. Known categories:")
+        for cat, n in store.rule_categories():
+            print(f"  {cat} ({n})")
+        return
+    for category, name, explanation, example, counter_example, pattern in rows:
+        print(f"[{category}] {name}")
+        print(f"  {explanation}")
+        if pattern:
+            print(f"  form: {pattern}")
+        print(f"  yes:  {example}")
+        if counter_example:
+            print(f"  no:   {counter_example}")
+        print()
 
 
 def cmd_status(args: argparse.Namespace) -> None:
@@ -190,7 +223,18 @@ def build_parser() -> argparse.ArgumentParser:
                                       formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = parser.add_subparsers(dest="command", required=True)
 
+    p_fetch = sub.add_parser("fetch", help="download a plain-English factual corpus into data/incoming/")
+    p_fetch.add_argument("--limit", type=int, default=None, help="only fetch the first N topics")
+    p_fetch.add_argument("--topic", action="append", default=None,
+                          help="fetch a specific title instead of the default set (repeatable)")
+    p_fetch.add_argument("--clean", action="store_true", help="delete existing files in data/incoming/ first")
+    p_fetch.add_argument("--force", action="store_true", help="re-download titles already present")
+    p_fetch.add_argument("--delay", type=float, default=0.5, help="seconds between requests")
+    p_fetch.set_defaults(func=cmd_fetch)
+
     p_ingest = sub.add_parser("ingest", help="one-shot ingest of everything in data/incoming/")
+    p_ingest.add_argument("--workers", type=int, default=None,
+                           help="processes for text extraction (default: one per core)")
     p_ingest.set_defaults(func=cmd_ingest)
 
     p_watch = sub.add_parser("watch", help="continuously watch data/incoming/ and learn from new files")

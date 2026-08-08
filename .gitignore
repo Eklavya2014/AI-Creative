@@ -9,6 +9,19 @@ data/processed/
 data/corpus.txt
 data/ingestion_state.sqlite3
 checkpoints/*.pt
+checkpoints/*.pt.tmp
 checkpoints/tokenizer.json
 grammar_db/*.sqlite3
 logs/*.jsonl
+
+# Cached tokenization of the corpus (training/dataset.py) -- regenerated
+# automatically whenever the corpus or tokenizer changes.
+data/*.tokens.npy
+data/*.tokens.json
+
+# SQLite WAL/shm sidecar files. The databases run in WAL mode now, so these
+# appear next to every .sqlite3 while a process holds it open.
+data/*.sqlite3-*
+grammar_db/*.sqlite3-*
+
+.DS_Store

@@ -88,7 +88,10 @@ python3 -m venv .venv && source .venv/bin/activate
 pip install -r requirements.txt
 python -m spacy download en_core_web_sm
 
-# 1. Drop your PDFs/txt files into data/incoming/, then:
+# 0. (Optional) Download a starter corpus of plain, factual English:
+python -m pattern_learner.cli fetch           # ~180 Simple English Wikipedia articles
+
+# 1. Drop your own PDFs/txt files into data/incoming/ too, then:
 python -m pattern_learner.cli ingest          # one-shot: process what's there now
 python -m pattern_learner.cli train-tokenizer # (re)train the BPE tokenizer
 python -m pattern_learner.cli train --steps 2000
@@ -109,16 +112,86 @@ python -m pattern_learner.cli check          # heuristic grammar/coherence scori
 python -m pattern_learner.cli watch
 ```
 
+## The starter corpus
+
+`python -m pattern_learner.cli fetch` fills `data/incoming/` with articles
+from **Simple English Wikipedia** ([`ingestion/fetch.py`](pattern_learner/ingestion/fetch.py)).
+That source is chosen deliberately:
+
+- **Simple words.** Simple English Wikipedia's editorial policy asks for
+  short sentences and a basic vocabulary. That's the register a model of
+  this size can actually learn; ordinary Wikipedia prose is far too dense.
+- **No fiction.** Every title in the default topic list is a concrete
+  encyclopaedic subject -- animals, materials, weather, the body, tools,
+  everyday objects. Nothing narrative, so the model isn't absorbing
+  statements that are only true inside a story.
+- **Freely licensed.** CC BY-SA 4.0; each file keeps its source URL and
+  licence in a header.
+
+The fetcher cleans as it goes: reference/link sections are cut, headings are
+dropped, and table rows and bare list fragments are filtered out so the model
+only ever sees complete sentences. It backs off on HTTP 429 and is resumable
+-- re-running it only fetches what's missing. `--clean` wipes the folder
+first, `--topic` fetches specific titles instead of the default set.
+
+## Performance
+
+The pipeline was profiled and rebuilt around its actual bottlenecks. Measured
+on an M-series Mac, same corpus, same spaCy model, against the original
+implementation:
+
+| Path | Before | After | Speedup |
+|---|---|---|---|
+| Grammar extraction (100KB doc) | 38.4 s | 1.4 s | **27×** |
+| Full folder ingest (60 docs) | 121.4 s | 3.4 s | **35×** |
+| Training (100 steps, CPU) | 13.2 steps/s | 14.5 steps/s | 1.1× |
+| Training (100 steps, MPS) | 13.2 steps/s | 38.4 steps/s | **2.9×** |
+| Corpus re-tokenization (cached) | 0.106 s | 0.007 s | 15× |
+
+The learned grammar statistics are **byte-identical** before and after -- the
+gains are removed overhead, not changed behaviour. What actually mattered:
+
+- `grammar/store.py` was opening a SQLite connection, re-running the whole
+  schema, and committing *per counter* -- tens of thousands of fsyncs per
+  document. Counts are now aggregated in memory and written as one batched
+  transaction against a pooled WAL connection.
+- The watch loop hashed every file twice per poll and issued a query per
+  file; it now hashes once (memoised on size+mtime) and checks the folder
+  against one query.
+- The corpus was re-tokenized from scratch on every training call; it's now
+  cached on disk, keyed on corpus *and* tokenizer identity.
+- Attention uses PyTorch's fused `scaled_dot_product_attention` on the hot
+  path (the explicit, inspectable implementation is still there and still
+  used whenever attention weights are requested), and the KV cache appends
+  into a doubling buffer instead of reallocating the whole cache per token.
+- `config.DEVICE` now auto-detects CUDA/MPS instead of hardcoding `cpu`.
+- Optimizer state was being saved into every checkpoint and then silently
+  discarded on load, so each continual-learning pass restarted AdamW's
+  moment estimates from zero. It's now restored.
+
 ## The grammar knowledge base
 
 `grammar_db/grammar.sqlite3` holds two layers:
 
 1. **Curated seed rules** ([`grammar/seed_rules.py`](pattern_learner/grammar/seed_rules.py)) --
-   ~55 foundational English grammar rules (parts of speech, tenses, subject-verb
-   agreement, articles, pronoun case, punctuation, conditionals, common
-   confusions like its/it's) seeded once on first use. This is the
+   107 foundational English grammar rules across 15 categories: parts of
+   speech, sentence structure, agreement, the full tense system, modals,
+   verb complements (gerund vs infinitive), articles and determiners,
+   pronoun case, comparison, voice and mood, negation, punctuation,
+   spelling patterns, and common confusions like its/it's. This is the
    "what it already knows" baseline -- no reason to make the system rediscover
    established grammar from scratch.
+
+   Each rule carries three things, not one: a correct `example`, a
+   `counter_example` showing the corresponding *error*, and a `pattern`
+   giving the rule's shape in POS/slot notation (e.g. `if + PAST, would +
+   BASE`). The counter-examples are what make the base usable for *checking*
+   text rather than only describing it, and the patterns are what let a rule
+   be matched against the POS sequences the extractor learns below.
+
+   Seeding is versioned (`SEED_VERSION`): bump it and existing databases
+   re-sync in place. Previously seeding was once-only, so any rule added
+   after a database's first run was silently never inserted.
 2. **Statistically learned patterns** ([`grammar/extractor.py`](pattern_learner/grammar/extractor.py)) --
    every ingested document is parsed with spaCy (POS tagging + dependency
    parsing), and the resulting POS n-grams, dependency triples, and
@@ -161,9 +234,12 @@ system, if you have the hardware:
 python -m pytest tests/ -v
 ```
 
-29+ tests cover self-attention (causal masking, KV-cache correctness),
-sampling (temperature/top-k/top-p behavior), the transformer (shapes,
-weight tying, steering), the grammar extractor (seeding, pattern learning),
-ingestion (text cleaning, hash-based dedup), conceptual blending (slerp
+48 tests cover self-attention (causal masking, KV-cache correctness and
+buffer growth), sampling (temperature/top-k/top-p behavior), the transformer
+(shapes, weight tying, steering), the grammar extractor (seeding, versioned
+re-seeding, pattern learning, batched-upsert equivalence), ingestion (text
+cleaning, hash-based dedup, hash-cache invalidation), the corpus fetcher's
+cleaning stage, the dataset (token-cache round-trip and invalidation,
+chunked-encoding equivalence, batch alignment), conceptual blending (slerp
 correctness), and a regression test for a real small-corpus training bug
 caught during manual smoke testing.

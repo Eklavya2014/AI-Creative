@@ -140,7 +140,9 @@ class PatternLearnerTransformer(nn.Module):
         return logits
 
     def new_kv_caches(self) -> list[KVCache]:
-        return [KVCache() for _ in self.blocks]
+        # Sized to the context window up front: generation can never exceed
+        # it, so the cache buffers are allocated exactly once per run.
+        return [KVCache(initial_capacity=self.cfg.context_length) for _ in self.blocks]
 
     def num_parameters(self) -> int:
         return sum(p.numel() for p in self.parameters())

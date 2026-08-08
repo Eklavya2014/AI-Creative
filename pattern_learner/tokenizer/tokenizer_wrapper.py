@@ -25,6 +25,9 @@ class PatternTokenizer:
                 f"no tokenizer at {path} -- run `python -m pattern_learner.cli train-tokenizer` first"
             )
         self._tok = Tokenizer.from_file(str(path))
+        # Recorded so the dataset's token cache can key on tokenizer identity
+        # and invalidate itself when the tokenizer is retrained.
+        self.source_path = path
         self.pad_id = self._tok.token_to_id("<|pad|>")
         self.bos_id = self._tok.token_to_id("<|bos|>")
         self.eos_id = self._tok.token_to_id("<|eos|>")
@@ -39,6 +42,18 @@ class PatternTokenizer:
         if add_special_tokens:
             ids = [self.bos_id] + ids + [self.eos_id]
         return ids
+
+    def encode_batch(self, texts: list[str], add_special_tokens: bool = True) -> list[list[int]]:
+        """Encode many strings at once.
+
+        The underlying Rust tokenizer runs this across a thread pool, so it
+        is substantially faster than looping over `encode` -- which is why
+        the dataset splits the corpus into chunks before encoding it.
+        """
+        encodings = self._tok.encode_batch(texts)
+        if not add_special_tokens:
+            return [e.ids for e in encodings]
+        return [[self.bos_id] + e.ids + [self.eos_id] for e in encodings]
 
     def decode(self, ids: list[int]) -> str:
         # Strip special tokens before decoding so generated text is clean.

@@ -19,15 +19,24 @@ class ExtractionError(RuntimeError):
     pass
 
 
+# Compiled once at import rather than re-parsed on every call. `re` does
+# cache compiled patterns, but the cache lookup is per-call overhead on a
+# function that runs over every megabyte of every ingested document.
+_RE_HYPHEN_BREAK = re.compile(r"(\w)-\n(\w)")
+_RE_SOFT_NEWLINE = re.compile(r"(?<!\n)\n(?!\n)")
+_RE_SPACES = re.compile(r"[ \t]+")
+_RE_BLANK_RUN = re.compile(r"\n{3,}")
+
+
 def _clean_text(text: str) -> str:
     # Rejoin words split across a line break by a hyphen: "exam-\nple" -> "example"
-    text = re.sub(r"(\w)-\n(\w)", r"\1\2", text)
+    text = _RE_HYPHEN_BREAK.sub(r"\1\2", text)
     # Collapse single newlines (mid-paragraph wraps) into spaces, but keep
     # paragraph breaks (blank lines) intact.
-    text = re.sub(r"(?<!\n)\n(?!\n)", " ", text)
+    text = _RE_SOFT_NEWLINE.sub(" ", text)
     # Collapse runs of whitespace.
-    text = re.sub(r"[ \t]+", " ", text)
-    text = re.sub(r"\n{3,}", "\n\n", text)
+    text = _RE_SPACES.sub(" ", text)
+    text = _RE_BLANK_RUN.sub("\n\n", text)
     return text.strip()
 
 

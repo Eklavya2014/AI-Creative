@@ -17,7 +17,10 @@ from pattern_learner.model.transformer import PatternLearnerTransformer
 from pattern_learner.tokenizer.tokenizer_wrapper import PatternTokenizer
 
 
-@torch.no_grad()
+# inference_mode rather than no_grad: it additionally skips autograd's
+# version-counter bookkeeping on every tensor produced, which is pure
+# overhead in a loop that runs one forward pass per generated token.
+@torch.inference_mode()
 def generate(
     model: PatternLearnerTransformer,
     tokenizer: PatternTokenizer,

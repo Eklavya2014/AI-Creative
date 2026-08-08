@@ -62,6 +62,21 @@ class TrainingConfig:
     checkpoint_every: int = 200
     seed: int = 1337
 
+    # --- throughput knobs ---------------------------------------------------
+    # Checkpointing is a full serialize-and-fsync of the model + optimizer.
+    # At the default checkpoint_every it is a rounding error; if you drop
+    # that to every few steps on a big model it stops being one.
+    num_threads: int = 0             # 0 = leave torch's default thread count
+    # bfloat16 autocast on CPU is a solid speedup on AVX-512 / recent ARM,
+    # but is arch-dependent enough that it stays opt-in.
+    amp: bool = False
+    # Sample training windows at random offsets instead of only at fixed
+    # context_length boundaries. Same cost per step, strictly more of the
+    # corpus visible to the model (a chunk boundary otherwise permanently
+    # hides every window that straddles it).
+    random_offsets: bool = True
+    log_every: int = 50
+
 
 @dataclass
 class SamplingConfig:
@@ -77,6 +92,11 @@ class IngestionConfig:
     supported_extensions: tuple = (".pdf", ".txt", ".md")
     retrain_tokenizer_every_n_docs: int = 25
     auto_train_every_n_docs: int = 5
+    # Processes used for text extraction in a batch ingest. 0 = one per core.
+    extract_workers: int = 0
+    # Don't touch a file until it has been quiet this long -- a file still
+    # being copied into the folder would otherwise be ingested half-written.
+    min_file_age_seconds: float = 1.0
 
 
 MODEL = ModelConfig()
@@ -84,4 +104,27 @@ TRAIN = TrainingConfig()
 SAMPLING = SamplingConfig()
 INGEST = IngestionConfig()
 
-DEVICE = os.environ.get("PATTERN_LEARNER_DEVICE", "cpu")
+
+def _default_device() -> str:
+    """Pick the fastest backend actually present.
+
+    Previously hardcoded "cpu", which meant this system left an Apple-silicon
+    GPU (MPS) or a CUDA card completely idle unless you knew to set the env
+    var. Import of torch is deferred so that config stays importable in
+    environments where torch isn't installed yet.
+    """
+    override = os.environ.get("PATTERN_LEARNER_DEVICE")
+    if override:
+        return override
+    try:
+        import torch
+    except Exception:
+        return "cpu"
+    if torch.cuda.is_available():
+        return "cuda"
+    if getattr(torch.backends, "mps", None) is not None and torch.backends.mps.is_available():
+        return "mps"
+    return "cpu"
+
+
+DEVICE = _default_device()
