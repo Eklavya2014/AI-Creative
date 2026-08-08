@@ -167,10 +167,18 @@ class ModelConfig:
 
 @dataclass
 class TrainingConfig:
-    # Tokens/second is roughly flat across batch sizes on CPU, so a smaller
-    # batch buys many more optimizer steps per hour -- which is what drives
-    # convergence here. Measured on 2 cores at context 256: bs=8 gives
+    # Tokens/second is roughly flat across batch sizes, so a smaller batch
+    # buys many more optimizer steps per hour -- which is what drives
+    # convergence here. Measured on 2 CPU cores at context 256: bs=8 gives
     # 0.60s/step, bs=32 gives 2.58s/step for the same throughput.
+    # Re-measured on Apple-silicon MPS (14 cores, same context, d_model 256,
+    # 3 layers), where a GPU backend might have been expected to reward
+    # bigger batches -- it barely does, so the conclusion is unchanged:
+    #     bs=8   0.030 s/step    68k tok/s   1.00x
+    #     bs=32  0.098 s/step    83k tok/s   1.22x
+    #     bs=128 0.384 s/step    85k tok/s   1.25x
+    # A 4x larger batch costs 3.3x the wall-clock per step to gain 22%
+    # throughput, i.e. far fewer optimizer updates for the same hour.
     batch_size: int = 8
     learning_rate: float = 3e-4
     weight_decay: float = 0.01
@@ -199,9 +207,12 @@ class TrainingConfig:
     # that to every few steps on a big model it stops being one.
     num_threads: int = 0             # 0 = one per core (OMP_NUM_THREADS wins if set)
     # bfloat16 autocast, on whichever backend is in use (CUDA, MPS or CPU).
-    # A solid speedup on AVX-512 / recent ARM / Apple silicon, but
-    # arch-dependent enough that it stays opt-in: measure a short run both
-    # ways before leaving it on.
+    # Strongly arch-dependent, which is why it stays opt-in and off by
+    # default -- measured here at d_model 256 / 3 layers / batch 8 it is a
+    # 7% *regression* on MPS (0.0334 vs 0.0308 s/step): the model is small
+    # enough that the per-op cast costs more than the cheaper matmuls save.
+    # Expect it to pay off on CUDA and on materially larger models. Measure
+    # a short run both ways before leaving it on.
     amp: bool = False
     # Sample training windows at random offsets instead of only at fixed
     # context_length boundaries. Same cost per step, strictly more of the

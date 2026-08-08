@@ -7,6 +7,19 @@ down as more documents get ingested and more passes run).
 Checkpoints save model + optimizer + step count, so a "continual learning"
 run picks up exactly where the last one left off rather than restarting
 from scratch every time the folder gets a new document.
+
+When early stopping fires, the checkpoint written is the best model the run
+found, not the last one it computed -- stopping `patience` evaluations after
+the best and then saving the current weights would hand back a model the run
+had already improved on.
+
+On throughput: the step loop here is close to backend-bound at the default
+model size (measured at ~0.030 s/step on Apple-silicon MPS at d_model 256 /
+3 layers / batch 8, of which checkpointing is ~1% and host-side bookkeeping
+almost nothing). The knobs that matter for wall-clock are the ones in
+TrainingConfig -- batch_size, max_steps_per_run, checkpoint_every -- and the
+measurements behind their defaults are recorded next to them in config.py.
+Look there before optimizing this file.
 """
 from __future__ import annotations
 
@@ -16,6 +29,7 @@ import logging
 import math
 import os
 import time
+from collections import deque
 from pathlib import Path
 
 import torch
@@ -193,10 +207,13 @@ def evaluate(model: PatternLearnerTransformer, dataset: CorpusDataset,
 def _configure_threads(train_cfg: config.TrainingConfig, device_type: str) -> None:
     """Give the run every core it is allowed to use.
 
-    `TrainingConfig.num_threads` documented a thread count that nothing read.
-    Meanwhile the MPS branch pinned torch to 4 threads regardless of the
-    machine -- on a 14-core box that throttled the host-side half of every
-    step (data collation, optimizer bookkeeping) for no benefit.
+    `TrainingConfig.num_threads` documented a thread count that nothing read,
+    and the MPS path pinned torch to 4 threads regardless of the machine.
+    Honouring the knob is mostly a correctness fix rather than a speed one:
+    measured at the default model size on a 14-core box, 4 threads and 14
+    threads came out the same (0.0308 s/step either way), because the step is
+    dominated by the accelerator and not by host-side work. It matters on a
+    CPU-only run, and it matters that the setting does what it says.
     """
     requested = int(getattr(train_cfg, "num_threads", 0) or 0)
     if requested <= 0:
@@ -211,8 +228,10 @@ def _configure_threads(train_cfg: config.TrainingConfig, device_type: str) -> No
 
     if device_type == "cuda":
         torch.backends.cudnn.benchmark = True
-        # TF32 matmuls: roughly a 2-3x speedup on Ampere and later, at a
-        # precision loss that is immaterial next to the noise in SGD.
+        # TF32 matmuls on Ampere and later, at a precision loss immaterial
+        # next to the noise in SGD. Not measured here (no CUDA device on the
+        # machine this was written on) -- it is off by default in torch and
+        # is the standard setting for training workloads.
         torch.set_float32_matmul_precision("high")
 
 
@@ -336,11 +355,22 @@ def train(max_steps: int | None = None, val_fraction: float = 0.1) -> dict:
     step = start_step
     # Loss values are kept as detached device tensors and only pulled across
     # to the host when something actually prints them. `loss.item()` on every
-    # optimizer step forces a full device-to-host sync, which stalls the
-    # pipeline: the CPU waits for the GPU to finish the step it just queued
-    # instead of queueing the next one.
-    losses: list[torch.Tensor] = []
+    # optimizer step forces a device-to-host sync, which stalls the pipeline:
+    # the CPU waits for the accelerator to finish the step it just queued
+    # instead of queueing the next one. (Worth keeping in proportion -- at
+    # this model size the step is short enough that the measured saving is
+    # about 1%. It costs nothing, but it is not where a slow run's time goes.)
+    #
+    # Bounded, because only the most recent values are ever read and a long
+    # run would otherwise accumulate one small device allocation per step.
+    window_size = max(50, train_cfg.log_every)
+    losses: deque[torch.Tensor] = deque(maxlen=window_size)
     t0 = time.time()
+
+    def _mean_recent(n: int) -> float:
+        window = list(losses)[-n:]
+        return torch.stack(window).mean().item()
+
 
     optimizer_updates = 0
     batches_processed = 0
@@ -371,8 +401,7 @@ def train(max_steps: int | None = None, val_fraction: float = 0.1) -> dict:
         nonlocal best_val, best_step, best_state, evals_without_improvement, stopped_early
 
         save_checkpoint(model, optimizer, step)
-        window = losses[-50:]
-        recent = torch.stack(window).mean().item()
+        recent = _mean_recent(50)
         val_loss = evaluate(model, val_dataset, effective_batch_size) if val_dataset else None
         _log({"step": step, "loss": recent, "val_loss": val_loss,
               "lr": lr, "elapsed_s": time.time() - t0})
@@ -456,10 +485,9 @@ def train(max_steps: int | None = None, val_fraction: float = 0.1) -> dict:
                     # in the config since the start and was never read, so a
                     # run at the default checkpoint interval showed nothing
                     # at all for its first 250 steps.
-                    window = losses[-train_cfg.log_every:]
                     logger.info(
-                        "step %d: train loss %.4f (lr %.2e, %.2fs/step)",
-                        step, torch.stack(window).mean().item(), lr,
+                        "step %d: train loss %.4f (lr %.2e, %.3fs/step)",
+                        step, _mean_recent(train_cfg.log_every), lr,
                         (time.time() - t0) / max(1, optimizer_updates),
                     )
 
@@ -482,7 +510,7 @@ def train(max_steps: int | None = None, val_fraction: float = 0.1) -> dict:
         step = best_step
 
     save_checkpoint(model, optimizer, step)
-    final_loss = torch.stack(losses[-50:]).mean().item() if losses else None
+    final_loss = _mean_recent(50) if losses else None
     final_val = evaluate(model, val_dataset, effective_batch_size) if val_dataset else None
     summary = {
         "start_step": start_step,
