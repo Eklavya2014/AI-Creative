@@ -1,7 +1,0 @@
-Weather
-
-Source: https://simple.wikipedia.org/wiki/Weather Text from Simple English Wikipedia, licensed CC BY-SA 4.0.
-
-Weather is the day-to-day or hour-to-hour change in the atmosphere. Weather includes wind, lightning, storms, hurricanes, tornadoes, rain, hail, snow, and lots more. Energy from the Sun affects the weather too. Climate tells us what kinds of weather usually happen in an area at different times of the year. Changes in weather can affect the mood and life of many living things. People wear different clothes and do different things in different weather conditions. They also choose different food in different seasons. Weather stations around the world measure different parts of weather. Ways to measure weather are wind speed, wind direction, temperature and humidity. People try to use these measurements to make weather forecasts for the future. These people are scientists that are called meteorologists. They use computers to build large mathematical models to follow weather trends.
-
-Weather happens because different parts of the Earth get different amounts of heat from the Sun. This makes different climates. The tropics get the most heat because the Sun shines straight down on them, while the poles get the least heat because the Sun shines on them from a low angle. Warmer air is lighter than cooler air and rises higher in the sky by convection.

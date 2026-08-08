@@ -116,8 +116,9 @@ def _hash_many(paths: list[Path]) -> dict[Path, str]:
         return dict(zip(paths, pool.map(state.hash_file, paths)))
 
 
-def _record(path: Path, text: str, corpus_handle, run_grammar: bool) -> None:
-    """Everything after extraction: audit copy, corpus append, grammar."""
+def _record(path: Path, text: str, corpus_handle, run_grammar: bool,
+             run_comprehension: bool = True) -> None:
+    """Everything after extraction: audit copy, corpus append, knowledge bases."""
     processed_path = PROCESSED_DIR / (path.stem + ".txt")
     processed_path.parent.mkdir(parents=True, exist_ok=True)
     processed_path.write_text(text, encoding="utf-8")
@@ -125,12 +126,19 @@ def _record(path: Path, text: str, corpus_handle, run_grammar: bool) -> None:
     corpus_handle.write(f"\n\n<|doc:{path.name}|>\n\n")
     corpus_handle.write(text)
 
+    # Feed the grammar knowledge base (how English is built).
     if run_grammar:
         from pattern_learner.grammar.extractor import learn_from_text
         learn_from_text(text, source=path.name)
 
+    # Feed the comprehension knowledge base (what the document says).
+    if run_comprehension:
+        from pattern_learner.comprehension.extractor import learn_from_text as learn_facts
+        learn_facts(text, source=path.name)
 
-def ingest_file(path: Path, run_grammar: bool = True, file_hash: str | None = None) -> IngestResult:
+
+def ingest_file(path: Path, run_grammar: bool = True, file_hash: str | None = None,
+                 run_comprehension: bool = True) -> IngestResult:
     """Ingest a single file. `file_hash` lets a caller that has already
     hashed the file (the watch loop) skip re-reading it."""
     file_hash = file_hash if file_hash is not None else state.hash_file(path)
@@ -147,7 +155,7 @@ def ingest_file(path: Path, run_grammar: bool = True, file_hash: str | None = No
 
     CORPUS_FILE.parent.mkdir(parents=True, exist_ok=True)
     with open(CORPUS_FILE, "a", encoding="utf-8") as f:
-        _record(path, text, f, run_grammar)
+        _record(path, text, f, run_grammar, run_comprehension)
 
     state.mark_ingested(file_hash, path, len(text))
     state.log_event("ingested", f"{path.name}: {len(text)} chars")
@@ -157,7 +165,8 @@ def ingest_file(path: Path, run_grammar: bool = True, file_hash: str | None = No
 
 def ingest_paths(paths: list[Path], run_grammar: bool = True,
                   workers: int | None = None,
-                  known: set[str] | None = None) -> list[IngestResult]:
+                  known: set[str] | None = None,
+                  run_comprehension: bool = True) -> list[IngestResult]:
     """Batch-ingest an explicit list of files. See the module docstring for
     why this is not just a loop over `ingest_file`."""
     if not paths:
@@ -191,7 +200,7 @@ def ingest_paths(paths: list[Path], run_grammar: bool = True,
                 results.append(IngestResult(path=path, skipped=False, error=err))
                 continue
 
-            _record(path, text, corpus, run_grammar)
+            _record(path, text, corpus, run_grammar, run_comprehension)
             state.mark_ingested(hashes[path], path, len(text))
             events.append(("ingested", f"{path.name}: {len(text)} chars"))
             logger.info("ingested %s (%d chars)", path.name, len(text))
@@ -202,5 +211,7 @@ def ingest_paths(paths: list[Path], run_grammar: bool = True,
 
 
 def ingest_folder(folder: Path, run_grammar: bool = True,
-                   workers: int | None = None) -> list[IngestResult]:
-    return ingest_paths(discover_files(folder), run_grammar=run_grammar, workers=workers)
+                   workers: int | None = None,
+                   run_comprehension: bool = True) -> list[IngestResult]:
+    return ingest_paths(discover_files(folder), run_grammar=run_grammar,
+                         workers=workers, run_comprehension=run_comprehension)

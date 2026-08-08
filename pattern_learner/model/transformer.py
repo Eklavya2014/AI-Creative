@@ -6,16 +6,12 @@ by a final layer norm and a linear head projecting back to vocabulary
 logits.
 
 This is deliberately the same architecture family as GPT-2/GPT-3/LLaMA at
-small scale -- the point of "world class" here is architectural fidelity,
-not parameter count. Every named requirement from the spec lives somewhere
-concrete in this file or its neighbors:
+small scale -- the point here is architectural fidelity, not parameter
+count. The named mechanisms live in concrete places:
   - Transformer Architecture -> PatternLearnerTransformer (this file)
   - Self-Attention           -> model/attention.py
   - Inference                -> inference/generate.py (uses this model)
   - Sampling / Temperature   -> inference/sampling.py
-  - Conceptual Blending      -> model/blending.py (steers *this* model's
-                                 residual stream via the `steering` hook
-                                 exposed on Block.forward)
 """
 from __future__ import annotations
 
@@ -64,18 +60,10 @@ class Block(nn.Module):
         self,
         x: torch.Tensor,
         kv_cache: KVCache | None = None,
-        steering_vector: torch.Tensor | None = None,
         store_attn: bool = False,
     ) -> torch.Tensor:
         x = x + self.attn(self.ln1(x), kv_cache=kv_cache, store_attn=store_attn)
         x = x + self.ffn(self.ln2(x))
-        if steering_vector is not None:
-            # Conceptual blending hook: add a concept-difference vector to
-            # every position's residual stream at this layer. This is the
-            # "activation steering" technique -- it nudges the model's
-            # internal representation toward a blended concept without any
-            # retraining, additional prompt text, or explicit instruction.
-            x = x + steering_vector
         return x
 
 
@@ -114,7 +102,6 @@ class PatternLearnerTransformer(nn.Module):
         input_ids: torch.Tensor,
         kv_caches: list[KVCache] | None = None,
         position_offset: int = 0,
-        steering_vectors: dict[int, torch.Tensor] | None = None,
         store_attn: bool = False,
     ) -> torch.Tensor:
         """
@@ -122,8 +109,6 @@ class PatternLearnerTransformer(nn.Module):
                    kv_caches is supplied during generation.
         position_offset: how many tokens have already been generated, so
                    positional embeddings continue correctly with a KV cache.
-        steering_vectors: optional {layer_index: (d_model,) tensor} for
-                   conceptual blending; broadcast-added at those layers.
         """
         b, t = input_ids.shape
         positions = torch.arange(position_offset, position_offset + t, device=input_ids.device)
@@ -132,8 +117,7 @@ class PatternLearnerTransformer(nn.Module):
 
         for i, block in enumerate(self.blocks):
             cache = kv_caches[i] if kv_caches is not None else None
-            steer = steering_vectors.get(i) if steering_vectors else None
-            x = block(x, kv_cache=cache, steering_vector=steer, store_attn=store_attn)
+            x = block(x, kv_cache=cache, store_attn=store_attn)
 
         x = self.ln_f(x)
         logits = self.lm_head(x)

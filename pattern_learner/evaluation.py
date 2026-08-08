@@ -101,10 +101,12 @@ def score_completion(nlp, prompt: str, completion: str) -> PromptResult:
 
 def run_check(model, tokenizer, max_new_tokens: int = 40, temperature: float = 0.7,
               top_k: int = 40, top_p: float = 0.9, seed: int = 42) -> CheckReport:
-    import spacy
+    # Reuse the process-wide pipeline rather than loading a second copy,
+    # and inherit its actionable error message when the model is missing.
+    from pattern_learner.grammar.extractor import get_nlp
     from pattern_learner.inference.generate import generate
 
-    nlp = spacy.load("en_core_web_sm", disable=["ner", "lemmatizer"])
+    nlp = get_nlp()
     report = CheckReport()
 
     for i, prompt in enumerate(CHECK_PROMPTS):

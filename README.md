@@ -1,85 +1,187 @@
 # Pattern Learner
 
-A from-scratch, continually-learning language model system: drop PDFs/txt
-files into a folder, and it extracts text, learns statistical English
-grammar patterns into a queryable database, and trains a real decoder-only
-Transformer (GPT-family architecture) on the accumulated corpus -- all
-inspectable, all real code, no mocked components.
+A from-scratch, continually-learning language system. Drop PDFs and text
+files into a folder and it will:
 
-## Read this first: what "world class" means here, honestly
+- extract the text and keep learning from anything you add later
+- accumulate English grammar patterns into a queryable database, and use
+  them to **find and explain grammatical errors** in any sentence
+- extract structured facts from what it reads, and **state what it learned
+  in composed sentences rather than copied ones**
+- train a real decoder-only Transformer on the accumulated corpus, and
+  **measure how much of its output is memorized** rather than composed
 
-This system implements every mechanism below *correctly and legitimately* --
-real multi-head self-attention, real backprop, real nucleus/temperature
-sampling, a real activation-steering technique for conceptual blending, a
-real grammar knowledge base. That part is genuine.
+Every component is real, working code -- no mocked pieces, no wrappers
+around a hosted model.
 
-What it will **not** do is "think like a human" or hold a fluent
-conversation, no matter how many files you feed it. That's not a bug or a
-missing feature -- it's a consequence of scale. Frontier chat models are
-trained with billions of parameters on trillions of tokens using
-GPU-cluster-months of compute. This system defaults to a model sized to
-actually train on 2 CPU cores in minutes (millions of parameters, megabytes
-of text). Feeding it more files makes its statistics richer and its loss
-lower; it does not change the architecture's capacity. If you want a model
-that reaches fluent, correct conversation, the honest path is a much larger
-architecture on much larger compute (or use a real hosted model) --
-`config.py` documents exactly which knobs to turn if you have that hardware
-available, and every part of this codebase scales with them.
+## Read this first: honest scope
 
-Within that honest scope, this is a complete, working, well-tested system.
+The mechanisms here are implemented correctly and completely: genuine
+multi-head self-attention, genuine backpropagation, genuine
+nucleus/temperature sampling, a genuine grammar knowledge base with a
+working checker, and genuine fact extraction from documents.
+
+What this will **not** do is hold a fluent conversation or "think like a
+human," no matter how many files you feed it. That is a consequence of
+scale, not a missing feature. Frontier chat models train billions of
+parameters on trillions of tokens across GPU-cluster-months.
+
+### Why a small model copies its training text
+
+The most important number in this project is the ratio of model parameters
+to training tokens. Run `python -m pattern_learner.cli status` and look at
+the capacity section.
+
+A model with far more parameters than training tokens will reproduce its
+corpus close to verbatim. That is not a bug and no sampling setting hides
+it: when capacity greatly exceeds data, storing the text *is* the cheapest
+available way to reduce training loss, so gradient descent finds it. An
+early version of this project ran a 6.8M-parameter model on 221K tokens --
+about 31 parameters per token, when a healthy ratio is roughly 20 tokens
+per parameter. It duly emitted passages lifted straight from its sources.
+
+Two things address this, and both are in the codebase:
+
+1. **Measure it.** `python -m pattern_learner.cli novelty` reports what
+   fraction of generated n-grams appear verbatim in the corpus, and the
+   longest verbatim run. This turns "it's just copying" from an impression
+   into a number you can track across runs.
+2. **Fix the ratio.** `config.describe_data_budget()` states plainly
+   whether the corpus supports the configured model size, and recommends
+   either a corpus size or a model size. `fetch_corpus.py` bulk-downloads
+   factual reference text to close the gap. Training also early-stops on
+   held-out loss, because past a point extra steps trade generalization for
+   memorization.
+
+Even so, be clear-eyed: at any scale reachable on a CPU, you get either
+noticeable copying or low-quality-but-novel text. Neither is understanding.
+
+### The capacity floor (why output can be non-words)
+
+Separately from the memorization ceiling above, there is a **floor** below
+which a transformer cannot form words at all. It is worth stating because
+crossing it produces output that looks like a tokenizer bug but is not:
+
+```
+an an theaw w the importug S through, the import colles.
+```
+
+That came from a model trained 74,000 steps with `d_model=16`,
+`n_layers=1`, `n_heads=1`, `context_length=32`. The cause was structural:
+
+- **97.9% of the parameters were the embedding table.** The transformer
+  body -- the part that learns how words combine -- was 2,704 parameters.
+- **8,000 words shared 16 dimensions**, so distinct words could not be
+  separated. The model emitted frequent *subword fragments* (`ames`,
+  `lation`) which concatenate into non-words.
+- **32 tokens of context** is under one sentence of memory.
+
+The tokenizer was never at fault: it round-trips text perfectly, and an
+*untrained* model produces the same merged-fragment output, because a model
+at loss 5.5 (vs `ln(8000)=8.99` for uniform random) is picking tokens
+nearly at random.
+
+`ModelConfig.validate()` now rejects such configs *before* training, with
+the reason. Tests that intentionally use tiny models opt out with
+`allow_undersized=True`.
+
+Two silent training bugs were found in the same audit:
+
+- **The learning rate never decayed.** The schedule was computed from the
+  cumulative step against a `start_step + max_steps` horizon, so progress
+  reset toward zero on every resume. Across 74,000 steps the LR stayed
+  pinned at its 3e-4 peak, and loss sat flat at ~5.5 from step 12,000 on.
+- **Validation never ran.** `checkpoint_every` exceeded
+  `max_steps_per_run`, and since validation and early stopping run inside
+  the checkpoint block, both were silently disabled -- every logged
+  `val_loss` was `None`.
+
+### Running without external services
+
+```bash
+python -m pattern_learner.cli selfcheck
+```
+
+Verifies that every runtime component is local: it checks installed
+packages, confirms the spaCy model is present, lists locally built
+artifacts, and parses the AST of every module in the package to confirm
+none imports an HTTP client.
+
+After setup the system needs no network and no third-party service.
+Training, generation, grammar checking and fact extraction all read local
+files. The only network steps are one-time setup: downloading reference
+text (`fetch_corpus.py`) and installing the spaCy model.
+
+### What does work today
+
+The two non-neural layers are genuinely useful right now, independent of
+how well the model trains:
+
+- **Grammar checking** finds real errors and explains which rule each one
+  breaks (`grammar-check`).
+- **Comprehension** extracts structured facts from the documents and
+  composes original statements from them (`explain`). Its output measures
+  at a 0% verbatim copy rate, because the sentences are assembled from
+  isolated facts rather than retrieved from any paragraph.
 
 ## What's implemented
 
-| Requirement | Where |
+| Capability | Where |
 |---|---|
-| Transformer Architecture | [`pattern_learner/model/transformer.py`](pattern_learner/model/transformer.py) |
-| Self-Attention | [`pattern_learner/model/attention.py`](pattern_learner/model/attention.py) |
-| Conceptual Blending | [`pattern_learner/model/blending.py`](pattern_learner/model/blending.py) (activation steering + lexical blending) |
-| Inference | [`pattern_learner/inference/generate.py`](pattern_learner/inference/generate.py) |
-| Sampling | [`pattern_learner/inference/sampling.py`](pattern_learner/inference/sampling.py) (top-k, top-p/nucleus) |
-| Temperature Sampling | [`pattern_learner/inference/sampling.py`](pattern_learner/inference/sampling.py) (`apply_temperature`) |
-| Folder pattern learner | [`pattern_learner/ingestion/`](pattern_learner/ingestion/) + [`pattern_learner/training/continual.py`](pattern_learner/training/continual.py) |
-| English grammar database | [`pattern_learner/grammar/`](pattern_learner/grammar/) |
+| Transformer architecture | [`model/transformer.py`](pattern_learner/model/transformer.py) |
+| Multi-head self-attention (+ KV cache) | [`model/attention.py`](pattern_learner/model/attention.py) |
+| Inference / generation | [`inference/generate.py`](pattern_learner/inference/generate.py) |
+| Sampling (top-k, nucleus/top-p) | [`inference/sampling.py`](pattern_learner/inference/sampling.py) |
+| Temperature sampling | [`inference/sampling.py`](pattern_learner/inference/sampling.py) (`apply_temperature`) |
+| Continual folder learning | [`ingestion/`](pattern_learner/ingestion/), [`training/continual.py`](pattern_learner/training/continual.py) |
+| Grammar knowledge base | [`grammar/seed_rules.py`](pattern_learner/grammar/seed_rules.py), [`grammar/store.py`](pattern_learner/grammar/store.py) |
+| Grammar checker | [`grammar/checker.py`](pattern_learner/grammar/checker.py) |
+| Learned grammar statistics | [`grammar/extractor.py`](pattern_learner/grammar/extractor.py) |
+| Fact extraction from documents | [`comprehension/extractor.py`](pattern_learner/comprehension/extractor.py) |
+| Composing statements from facts | [`comprehension/explain.py`](pattern_learner/comprehension/explain.py) |
+| Copy-rate / memorization metric | [`novelty.py`](pattern_learner/novelty.py) |
+| Model-capacity planning | [`config.py`](pattern_learner/config.py) (`describe_data_budget`) |
+
+Conceptual blending was removed on request; it is not part of the current
+system.
 
 ## Architecture
 
 ```
-data/incoming/*.pdf, *.txt      <-- you drop files here
+data/incoming/*.pdf, *.txt        <-- you drop files here
         |
         v
-  ingestion/extractors.py       (PDF/txt -> clean plain text)
+  ingestion/extractors.py         PDF/txt -> clean text
         |
-        +--> data/processed/*.txt        (audit trail)
-        +--> data/corpus.txt              (flat training corpus, appended)
-        +--> grammar/extractor.py         (spaCy POS/dependency parse
-        |                                  -> grammar_db/grammar.sqlite3)
+        +--> data/processed/*.txt          audit trail
+        +--> data/corpus.txt               flat training corpus
+        +--> grammar/extractor.py          spaCy POS + dependency parse
+        |                                    -> grammar_db/grammar.sqlite3
         v
-  ingestion/state.py             (hash-based dedup, so re-running never
-                                   double-ingests a file)
+  ingestion/state.py              content-hash dedup: a file is never
+                                  learned from twice, and an edited file
+                                  is picked up even under the same name
 
-  tokenizer/train_tokenizer.py   (byte-level BPE, retrained periodically
-                                   as the corpus grows)
+  tokenizer/train_tokenizer.py    byte-level BPE, retrained as the corpus grows
         |
         v
-  training/trainer.py            (next-token cross-entropy training loop,
-                                   AdamW + warmup/cosine LR, checkpointing)
+  training/trainer.py             next-token cross-entropy, AdamW,
+                                  warmup + cosine decay, held-out validation
         |
         v
-  model/transformer.py           (decoder-only Transformer: token+position
-                                   embeddings -> N x [self-attention ->
-                                   feed-forward] -> LM head)
+  model/transformer.py            token + position embeddings
+                                    -> N x [self-attention -> feed-forward]
+                                    -> layer norm -> LM head
         |
         v
-  inference/generate.py           (autoregressive generation with a KV
-                                   cache, sampling/temperature-controlled)
-        |
-        v
-  model/blending.py               (conceptual blending: activation steering
-                                   between two domains' concept vectors)
+  inference/generate.py           autoregressive sampling with a KV cache
+
+  grammar/checker.py              uses the knowledge base to find and
+                                  explain errors in any sentence
 ```
 
-Every module has a docstring explaining *why* it works the way it does, not
-just what it does -- read the source, it's meant to be legible.
+Every module's docstring explains *why* it works the way it does. The code
+is meant to be read.
 
 ## Quickstart
 
@@ -88,158 +190,177 @@ python3 -m venv .venv && source .venv/bin/activate
 pip install -r requirements.txt
 python -m spacy download en_core_web_sm
 
-# 0. (Optional) Download a starter corpus of plain, factual English:
-python -m pattern_learner.cli fetch           # ~180 Simple English Wikipedia articles
-
-# 1. Drop your own PDFs/txt files into data/incoming/ too, then:
-python -m pattern_learner.cli ingest          # one-shot: process what's there now
-python -m pattern_learner.cli train-tokenizer # (re)train the BPE tokenizer
-python -m pattern_learner.cli train --steps 2000
-
-# 2. Generate text:
-python -m pattern_learner.cli generate "The history of" --temperature 0.8 --top-p 0.9
-
-# 3. Blend two domains (needs two text files representative of each domain):
-python -m pattern_learner.cli blend --a domainA.txt --b domainB.txt --prompt "Once"
-
-# 4. Inspect what it has learned:
-python -m pattern_learner.cli status
-python -m pattern_learner.cli grammar-stats
-python -m pattern_learner.cli grammar-rules --category tense
-python -m pattern_learner.cli check          # heuristic grammar/coherence scoring
-
-# 5. Or just let it run continuously, watching the folder forever:
-python -m pattern_learner.cli watch
+# Drop your PDFs / text files into data/incoming/, then:
+./rebuild.sh                 # ingest -> tokenizer -> train -> check, end to end
 ```
 
-## The starter corpus
+Or step by step:
 
-`python -m pattern_learner.cli fetch` fills `data/incoming/` with articles
-from **Simple English Wikipedia** ([`ingestion/fetch.py`](pattern_learner/ingestion/fetch.py)).
-That source is chosen deliberately:
+```bash
+python -m pattern_learner.cli ingest                 # learn from new documents
+python -m pattern_learner.cli train-tokenizer        # (re)train the BPE tokenizer
+python -m pattern_learner.cli train --steps 2500     # train / continue training
+python -m pattern_learner.cli generate "The sun is" --temperature 0.8
+python -m pattern_learner.cli watch                  # run continuously, learning forever
+```
 
-- **Simple words.** Simple English Wikipedia's editorial policy asks for
-  short sentences and a basic vocabulary. That's the register a model of
-  this size can actually learn; ordinary Wikipedia prose is far too dense.
-- **No fiction.** Every title in the default topic list is a concrete
-  encyclopaedic subject -- animals, materials, weather, the body, tools,
-  everyday objects. Nothing narrative, so the model isn't absorbing
-  statements that are only true inside a story.
-- **Freely licensed.** CC BY-SA 4.0; each file keeps its source URL and
-  licence in a header.
+## Stating what it learned, instead of copying it
 
-The fetcher cleans as it goes: reference/link sections are cut, headings are
-dropped, and table rows and bare list fragments are filtered out so the model
-only ever sees complete sentences. It backs off on HTTP 429 and is resumable
--- re-running it only fetches what's missing. `--clean` wipes the folder
-first, `--topic` fetches specific titles instead of the default set.
+This is the layer that answers "read the documents and tell me what you
+understood" without reciting them.
 
-## Performance
+```bash
+$ python -m pattern_learner.cli explain photosynthesis
+Photosynthesis is a kind of process and system.
+It plays role, releases oxygen, captures energy, and occurs in stage.
+According to the documents, organism performs it, wavelength supports it, and scientist studies it.
+It is most often described as oxygenic, anoxygenic, archaeal, global, and simple.
+It is most often discussed alongside plant, carbon, oxygen, process, water, and cyanobacteria.
+(Recorded from 83 mention(s) across 1 document(s).)
 
-The pipeline was profiled and rebuilt around its actual bottlenecks. Measured
-on an M-series Mac, same corpus, same spaCy model, against the original
-implementation:
+$ python -m pattern_learner.cli knows          # everything it has extracted
+```
 
-| Path | Before | After | Speedup |
-|---|---|---|---|
-| Grammar extraction (100KB doc) | 38.4 s | 1.4 s | **27×** |
-| Full folder ingest (60 docs) | 121.4 s | 3.4 s | **35×** |
-| Training (100 steps, CPU) | 13.2 steps/s | 14.5 steps/s | 1.1× |
-| Training (100 steps, MPS) | 13.2 steps/s | 38.4 steps/s | **2.9×** |
-| Corpus re-tokenization (cached) | 0.106 s | 0.007 s | 15× |
+Every ingested document is parsed for five kinds of fact -- what a concept
+*is* (copula patterns), what it *does* (subject-verb-object triples), what
+is *done to it*, how it is *described* (adjectival modifiers), and what it
+*appears alongside* (co-occurrence). Facts are lemmatized and counted, so
+repetition across documents strengthens a fact rather than duplicating it.
 
-The learned grammar statistics are **byte-identical** before and after -- the
-gains are removed overhead, not changed behaviour. What actually mattered:
+A statement is then composed from those atomic facts through templates.
+That is why the copy rate is 0%: the sentence "It plays role, releases
+oxygen, captures energy, and occurs in stage" is assembled from four
+separate facts gathered across a document, and appears nowhere in any
+source.
 
-- `grammar/store.py` was opening a SQLite connection, re-running the whole
-  schema, and committing *per counter* -- tens of thousands of fsyncs per
-  document. Counts are now aggregated in memory and written as one batched
-  transaction against a pooled WAL connection.
-- The watch loop hashed every file twice per poll and issued a query per
-  file; it now hashes once (memoised on size+mtime) and checks the folder
-  against one query.
-- The corpus was re-tokenized from scratch on every training call; it's now
-  cached on disk, keyed on corpus *and* tokenizer identity.
-- Attention uses PyTorch's fused `scaled_dot_product_attention` on the hot
-  path (the explicit, inspectable implementation is still there and still
-  used whenever attention weights are requested), and the KV cache appends
-  into a doubling buffer instead of reallocating the whole cache per token.
-- `config.DEVICE` now auto-detects CUDA/MPS instead of hardcoding `cpu`.
-- Optimizer state was being saved into every checkpoint and then silently
-  discarded on load, so each continual-learning pass restarted AdamW's
-  moment estimates from zero. It's now restored.
+Being precise about what this is: information extraction, not
+comprehension. There is no reasoning and no inference beyond what the
+sources state. Facts from a bad parse are stated as confidently as good
+ones, which is exactly why evidence counts are shown -- a fact seen once is
+far weaker than one seen forty times. Extraction favours precision over
+recall (pronoun subjects are dropped, since an unresolved "it" is not a
+fact), so it misses more than it invents.
 
-## The grammar knowledge base
+## Using the grammar knowledge
+
+This half of the system works well immediately -- it does not depend on how
+long the neural model has trained.
+
+```bash
+$ python -m pattern_learner.cli grammar-check "Everyone are ready and I could of told you."
+2 finding(s):
+  [error] 'Everyone' is singular and needs a singular verb, not 'are'  -> Everyone is  (agreement.indefinite_pronouns)
+  [error] 'could of' is never correct; 'of' is not a verb  -> could have  (confusions.have_of)
+
+$ python -m pattern_learner.cli grammar-explain agreement.compound_or
+$ python -m pattern_learner.cli grammar-rules --category tense --tier 2
+$ python -m pattern_learner.cli grammar-search apostrophe
+$ python -m pattern_learner.cli grammar-stats
+```
+
+### The knowledge base
 
 `grammar_db/grammar.sqlite3` holds two layers:
 
-1. **Curated seed rules** ([`grammar/seed_rules.py`](pattern_learner/grammar/seed_rules.py)) --
-   107 foundational English grammar rules across 15 categories: parts of
-   speech, sentence structure, agreement, the full tense system, modals,
-   verb complements (gerund vs infinitive), articles and determiners,
-   pronoun case, comparison, voice and mood, negation, punctuation,
-   spelling patterns, and common confusions like its/it's. This is the
-   "what it already knows" baseline -- no reason to make the system rediscover
-   established grammar from scratch.
+**1. Curated knowledge** ([`seed_rules.py`](pattern_learner/grammar/seed_rules.py)) --
+107 structured rules across 18 categories and 3 difficulty tiers. Each rule
+carries an explanation, correct examples, *incorrect* counter-examples,
+stated exceptions, and cross-links to related rules. Counter-examples and
+exceptions are what make the rules usable rather than merely stated: the
+checker is driven by them, and a rule given without its exceptions is
+quietly wrong most of the time.
 
-   Each rule carries three things, not one: a correct `example`, a
-   `counter_example` showing the corresponding *error*, and a `pattern`
-   giving the rule's shape in POS/slot notation (e.g. `if + PAST, would +
-   BASE`). The counter-examples are what make the base usable for *checking*
-   text rather than only describing it, and the patterns are what let a rule
-   be matched against the POS sequences the extractor learns below.
+Alongside the rules are reference tables the checker consults directly: 73
+irregular verbs with all three principal parts, 50 irregular plurals, modal
+meanings, and disambiguation tests for confusable words.
 
-   Seeding is versioned (`SEED_VERSION`): bump it and existing databases
-   re-sync in place. Previously seeding was once-only, so any rule added
-   after a database's first run was silently never inserted.
-2. **Statistically learned patterns** ([`grammar/extractor.py`](pattern_learner/grammar/extractor.py)) --
-   every ingested document is parsed with spaCy (POS tagging + dependency
-   parsing), and the resulting POS n-grams, dependency triples, and
-   sentence-shape templates are accumulated with counts. This grows and
-   shifts as more documents are ingested -- inspect it any time with
-   `grammar-stats` / query the SQLite file directly.
+**2. Learned statistics** ([`extractor.py`](pattern_learner/grammar/extractor.py)) --
+every ingested document is parsed with spaCy, and its POS n-grams,
+dependency triples, sentence-shape templates, and vocabulary-by-POS are
+accumulated with counts. Inspect it any time with `grammar-stats`, or query
+the SQLite file directly.
 
-## Conceptual blending, concretely
+The two layers work together. When the small spaCy model mis-tags a word --
+it reads "bark" as a noun in "The dogs bark loudly" -- the checker would
+wrongly report a sentence fragment. Instead it consults the learned
+vocabulary, sees that "bark" has been observed as a verb in real ingested
+text, and stays quiet. Reading more documents measurably reduces false
+accusations.
 
-Two implementations, both real:
+### Checker design
 
-- **Activation steering** (`extract_concept_vector`, `slerp`,
-  `make_steering_vectors`): run each domain's text through the trained
-  transformer, mean-pool the hidden state at a chosen layer into a "concept
-  vector," spherically interpolate between two domains' concept vectors,
-  and add the result into the model's residual stream during generation.
-  This is a real interpretability-research technique (activation
-  steering), not a metaphor.
-- **Lexical blending** (`lexical_blend_prompt`): TF-IDF over each domain's
-  text surfaces its most distinctive vocabulary, combined into a blended
-  prompt. Useful before the model is trained enough for its hidden states
-  to mean anything, or just as an inspectable point of comparison.
+A checker that cries wolf is worse than no checker, so every rule-based
+check fires only on constructions it can identify confidently from the
+dependency parse, and prefers a missed error to a false accusation.
+Statistical findings (POS sequences never seen in any ingested document)
+are reported at `info` severity only, and are suppressed entirely until
+enough text has been read for "never seen" to carry information -- unseen
+is not the same as ungrammatical.
 
 ## Honest scaling guide
 
-Everything in `config.py` is one dataclass field away from a much bigger
-system, if you have the hardware:
+Everything in `config.py` is one field away from a much larger system:
 
-- `ModelConfig`: bump `d_model`, `n_layers`, `n_heads`, `d_ff`,
-  `context_length`, `vocab_size` for a materially more capable model --
-  needs a GPU to train in reasonable time past a certain point.
-- `TrainingConfig`: `max_steps_per_run`, `batch_size`, `learning_rate` --
-  more steps over more data is what actually moves the needle on fluency,
-  not file count alone.
-- Set `PATTERN_LEARNER_DEVICE=cuda` if a GPU is available.
+- `ModelConfig`: raise `d_model`, `n_layers`, `n_heads`, `d_ff`,
+  `context_length`, `vocab_size`. Past a point this needs a GPU.
+- `TrainingConfig`: `max_steps_per_run`, `batch_size`, `learning_rate`.
+  More steps over more data is what actually improves fluency -- file count
+  alone does not.
+- Set `PATTERN_LEARNER_DEVICE=cuda` when a GPU is available.
+
+## Growing the corpus
+
+```bash
+python fetch_corpus.py 35        # download ~35 MB of factual reference text
+```
+
+Fetches non-fiction Wikipedia articles into `data/incoming/`. It is
+resumable (already-downloaded articles are skipped), backs off on rate
+limiting, and requests one article per call because batched requests return
+only truncated lead sections.
+
+Then re-run `./rebuild.sh`. Check `status` afterwards to see whether the
+new corpus size actually supports the configured model.
 
 ## Testing
 
 ```bash
-python -m pytest tests/ -v
+python -m pytest tests/ -q      # 102 tests
 ```
 
-48 tests cover self-attention (causal masking, KV-cache correctness and
-buffer growth), sampling (temperature/top-k/top-p behavior), the transformer
-(shapes, weight tying, steering), the grammar extractor (seeding, versioned
-re-seeding, pattern learning, batched-upsert equivalence), ingestion (text
-cleaning, hash-based dedup, hash-cache invalidation), the corpus fetcher's
-cleaning stage, the dataset (token-cache round-trip and invalidation,
-chunked-encoding equivalence, batch alignment), conceptual blending (slerp
-correctness), and a regression test for a real small-corpus training bug
-caught during manual smoke testing.
+Coverage includes self-attention (causal masking, KV-cache equivalence
+against a full forward pass), sampling (temperature, top-k, top-p),
+transformer shapes and weight tying, ingestion (text cleaning, hash dedup),
+the grammar store and extractor, the checker in both directions --
+detection *and* false-positive resistance on correct sentences -- copy-rate
+measurement, and fact extraction and composition.
+
+Several tests are regressions for bugs found while building this, and are
+documented as such in place:
+
+- **Small-corpus training hang.** `drop_last=True` with a batch size larger
+  than the dataset yielded zero batches per epoch, so the training loop
+  span forever.
+- **spaCy token identity.** spaCy builds a fresh `Token` proxy on every
+  attribute access, so `token.head is token` is never `True`. This recorded
+  a bogus self-dependency for every sentence root and broke clause
+  detection in the checker.
+- **Coordinated subjects.** spaCy attaches a whole coordination to its
+  first conjunct, so reading number straight off the subject wrongly
+  flagged "Neither the dogs nor the cat is hungry." The checker now
+  implements the actual proximity rule.
+- **Grammar write throughput.** The store previously opened a connection
+  and committed once per n-gram -- about a million round trips per megabyte
+  of text, which made ingestion effectively never finish. Writes are now
+  batched into a single transaction per document. Ingesting 1 MB went from
+  "did not complete" to 31 seconds.
+- **Auxiliary agreement.** In perfect and progressive tenses the tensed
+  auxiliary carries the number ("Scientists *has* studied"), but spaCy
+  attaches the subject to the participle. Looking for the subject only on
+  the tensed token missed every such error.
+- **Multi-word predicate inflection.** Suffixing a whole predicate rather
+  than its verb produced "occur ins stage" and "mate withs drone".
+- **Gradient accumulation.** The step condition also fired on
+  `optimizer_updates + 1 >= max_steps`, which is true on the very first
+  micro-batch whenever `max_steps` is small -- so accumulation silently
+  never accumulated.

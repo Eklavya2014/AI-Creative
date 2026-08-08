@@ -7,3 +7,49 @@ __pycache__/
 
 # macOS
 .DS_Store
+
+# Test/tool caches
+.pytest_cache/
+
+# A nested duplicate clone of this same repository lives here on one machine.
+# It was once committed as a stray gitlink (mode 160000) with no .gitmodules,
+# which breaks cloning for everyone else.
+AI/
+
+# ---------------------------------------------------------------------------
+# Learned/generated state.
+#
+# Everything below is reproducible from data/incoming/ + data/interactions/
+# via: cli fetch -> cli ingest -> cli train-tokenizer -> cli train
+# Keeping it out of git matters: a trained checkpoint is ~80MB, past the size
+# GitHub warns about, and git history is permanent -- deleting a large blob in
+# a later commit does not shrink anyone's clone.
+# ---------------------------------------------------------------------------
+data/processed/
+data/corpus.txt
+data/ingestion_state.sqlite3
+
+# Cached tokenization of the corpus (training/dataset.py) -- regenerated
+# automatically whenever the corpus or tokenizer changes.
+data/*.tokens.npy
+data/*.tokens.json
+
+checkpoints/*.pt
+checkpoints/*.pt.tmp
+checkpoints/tokenizer.json
+
+grammar_db/*.sqlite3
+knowledge_db/*.sqlite3
+interaction_db/*.sqlite3
+
+# SQLite WAL/shm/journal sidecars. The databases run in WAL mode, so these
+# appear next to every .sqlite3 while a process holds it open.
+data/*.sqlite3-*
+grammar_db/*.sqlite3-*
+knowledge_db/*.sqlite3-*
+interaction_db/*.sqlite3-*
+
+logs/*.jsonl
+
+# Source data IS tracked -- data/incoming/*.txt and data/interactions/*.dlg
+# are inputs, not generated output.

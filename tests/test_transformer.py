@@ -42,20 +42,6 @@ def test_kv_cache_generation_matches_full_forward():
     assert torch.allclose(full_logits, incremental_logits, atol=1e-4)
 
 
-def test_steering_vector_changes_output():
-    torch.manual_seed(0)
-    cfg = _tiny_cfg()
-    model = PatternLearnerTransformer(cfg)
-    model.eval()
-    ids = torch.randint(0, cfg.vocab_size, (1, 6))
-
-    with torch.no_grad():
-        base = model(ids)
-        steered = model(ids, steering_vectors={0: torch.ones(cfg.d_model) * 10})
-
-    assert not torch.allclose(base, steered)
-
-
 def test_num_parameters_positive():
     model = PatternLearnerTransformer(_tiny_cfg())
     assert model.num_parameters() > 0

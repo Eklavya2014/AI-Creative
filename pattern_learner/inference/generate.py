@@ -29,7 +29,6 @@ def generate(
     temperature: float | None = None,
     top_k: int | None = None,
     top_p: float | None = None,
-    steering_vectors: dict[int, torch.Tensor] | None = None,
     seed: int | None = None,
 ) -> str:
     # Resolved against config.SAMPLING at call time rather than bound as
@@ -54,7 +53,7 @@ def generate(
 
     kv_caches = model.new_kv_caches()
     # Prime the cache with the full prompt in one forward pass.
-    logits = model(input_ids, kv_caches=kv_caches, position_offset=0, steering_vectors=steering_vectors)
+    logits = model(input_ids, kv_caches=kv_caches, position_offset=0)
     position = input_ids.size(1)
 
     generated: list[int] = []
@@ -71,8 +70,7 @@ def generate(
         if position >= model.cfg.context_length:
             break  # hit the model's context window; a production system would slide the window here
 
-        logits = model(next_token, kv_caches=kv_caches, position_offset=position,
-                        steering_vectors=steering_vectors)
+        logits = model(next_token, kv_caches=kv_caches, position_offset=position)
         next_logits = logits[:, -1, :]
         position += 1
 

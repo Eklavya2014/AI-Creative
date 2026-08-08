@@ -1,5 +1,0 @@
-Liquid
-
-Source: https://simple.wikipedia.org/wiki/Liquid Text from Simple English Wikipedia, licensed CC BY-SA 4.0.
-
-A liquid is a form of matter. It is settled between solid and gas. Liquid has an almost-fixed volume, but no set shape. Every small force makes a liquid change its shape by flowing. Because of that, gravity makes liquids always take the shape of the container. The molecules that make up the liquid can freely move among themselves. Fluids that flow slowly have a high viscosity. Some fluids like tar have such a high viscosity that they may seem solid. It is difficult (near impossible) to compress a liquid. If a liquid is cooled down until it is colder than a certain temperature, it will become a solid. This temperature is called the melting point or freezing point and is different for every different type of liquid. If a liquid is heated up it becomes a gas. The temperature this happens at is called the boiling point. Examples of liquid are water, oils, tar and blood.

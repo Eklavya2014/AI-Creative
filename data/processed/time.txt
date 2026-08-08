@@ -1,7 +1,0 @@
-Time
-
-Source: https://simple.wikipedia.org/wiki/Time Text from Simple English Wikipedia, licensed CC BY-SA 4.0.
-
-Time is the continued proсess of existence and events. It happens in an apparently irreversible way from the history, through the now and to the future. To measure time, we can use anything that repeats itself regularly. One example is the start of a new day (as Earth rotates on its axis). Two more are the phases of the moon (as it orbits the Earth), and the seasons of the year (as the Earth orbits the Sun). Even in ancient times, people developed calendars to keep track of the number of days in a year. They also developed sundials that used the moving shadows cast by the sun through the day to measure times smaller than a day. Today, highly accurate clocks can measure time in less than a billionth of a second. The study of time measurement is known as horology.
-
-In Einsteinian physics, time and space can be combined into a single concept. For more on the topic, see space-time continuum.
