@@ -1,0 +1,72 @@
+Water
+
+Source: https://simple.wikipedia.org/wiki/Water
+Text from Simple English Wikipedia, licensed CC BY-SA 4.0.
+
+Runoff (water returns to oceans and lakes).
+
+Shortly after the Big Bang, around 13.8 billion years ago, the universe was a hot, dense soup of particles. After 380 000 years, the universe expanded and cooled down enough for the first atomic nuclei to form in a process known as Big Bang nucleosynthesis. This produced mostly hydrogen, with smaller amounts of helium and trace amounts of lithium and beryllium. Oxygen and heavier elements did not yet exist, meaning water could not yet form.
+Hundreds of millions of years later, the first stars were made from clouds of hydrogen and helium. Inside these stars, nuclear fusion began to produce heavier elements. In massive stars, fusion of lighter elements created heavier elements like carbon, nitrogen, and finally oxygen (a key ingredient for water). When these massive stars reached the end of their lives, they exploded as supernovae. This scattered those elements, including oxygen, into the interstellar medium.
+Now that hydrogen and oxygen existed in the universe, they began to react and form water (H₂O). This happened mainly in molecular clouds. Here, water could form in two ways. On dust grains, hydrogen and oxygen atoms stuck to the surface can react to form water ice. In hot places inside the molecular cloud like around young stars, hydrogen and oxygen gas could react to form water vapor.
+
+When you drop a sugar cube into a glass of water, the sugar slowly dissolves and spreads out. This creates a mixture. This type of mixture is called a solution. In a solution, the solvent is the substance that does the dissolving (in this case, water), and the solute is the substance that gets dissolved (the sugar). If water is the solvent, the solution is called an aqueous solution.
+
+Water can exist in three main forms: solid, liquid, and gas. These are called states or phases. Which one water is in depends on the temperature and pressure.
+
+Water usually freezes at 0 °C (32 °F) at normal air pressure. But in special conditions, pure water can stay liquid even it is colder than that. If it is not shaken or disturbed, it can cool all the way down to about –42 °C (–44 °F) without freezing. This is called supercooling.
+
+Salts in water can give it a “mineral” taste, like water from springs.
+Water that is very acidic tastes sour.
+Water that is very basic (alkaline) tastes bitter.
+Tap water often has chlorine added to kill germs. This can give it a chemical or medicine-like taste.
+Metals like iron or copper can cause a metallic taste. This can be found in water from old pipes.
+Even tiny amounts of these substances can change the taste. How strongly people taste them can depend on how cold or warm the water is and even a person's genes.
+
+Water can smell earthy or musty. This often come from natural chemicals like geosmin or 2-methylisoborneol (MIB) made by algae or bacteria in lakes and rivers.
+A rotten egg smell means the water might have hydrogen sulfide gas in it.
+Tap water might smell a little like chlorine, from the treatment process.
+Some of these smells are so strong that the human nose can detect them even in very small amounts. Some animals, like frogs, can even smell water itself.
+
+Water is often called incompressible. This means that even if you push on it really hard, it doesn't shrink much. For example, at the bottom of the ocean, about 4 kilometers (2.5 miles) deep, the pressure is 400 times greater than at sea level. But water only gets about 1.8% smaller. This happens because water has a high bulk modulus (about 2.2 gigapascals). This means it resists being squeezed.
+Sound travels through water at about (1400 to 1540) meters per second, depending on how warm, salty, or deep the water is. That is over 4 times faster than in air. Whales use sound to talk and find food underwater. Humans use tools like sonar to find things under the sea.
+
+Water can go through a special process called autoionization (also called self-ionization). This means that two water molecules can react with each other to make two new particles: a hydronium ion (H₃O⁺) and a hydroxide ion (OH⁻). One water molecule, takes a hydrogen from the other becoming a hydronium ion while the other is left with one hydrogen becoming a hydroxide ion.
+
+This reaction gives off a lot of heat (exothermic). It can even cause the hydrogen gas to catch fire.
+Water is amphoteric. This means it can act like an acid or a base. This depends on what it is reacting with. When water is with a strong base, it gives away a hydrogen ion (H⁺) and acts like an acid. When water is with a strong acid, it takes in a hydrogen ion and acts like a base.
+
+This creates a hydronium ion (H₃O⁺) and a hydroxide ion (OH⁻). This reaction does not happen much in water. It helps set the pH scale, which tells us how acidic or basic a liquid is.
+
+Hydrolysis is the opposite of a condensation reaction. Condensation combines two molecules and releases water. Hydrolysis breaks one molecule into two smaller ones by adding water.
+
+Electrolysis is important because it produces clean hydrogen fuel when powered by renewable energy like solar or wind. This is often called green hydrogen. It can be used to store energy, power fuel cells, or replace fossil fuels in industry and transportation.
+
+Hydrography studies where water is located on Earth's surface.
+Hydrogeology focuses on groundwater, water stored underground.
+Glaciology studies ice and glaciers.
+Limnology looks at inland water bodies like lakes and rivers.
+Ecohydrology explores how water interacts with ecosystems and living things.
+Fresh water is not evenly distributed across the Earth. Some places have more water than others. Countries like Canada, Brazil, and Russia have large supplies of fresh water because of lots of rivers and rainfall. In contrast, dry places like North Africa, the Middle East, and parts of Central Asia have very limited freshwater. Some tropical and temperate regions get lots of rainfall, while others may go months without much rain.
+
+Evaporation: Water from oceans, lakes, and rivers changes into vapor (gas) and rises into the air.
+Transpiration: Plants release water vapor into the air through their leaves.
+Condensation: Water vapor in the air turns into clouds.
+Precipitation: Water vapor in the air cools, turns into liquid or solid, and falls back to Earth as rain, snow, or hail.
+Runoff: Water flows across the land into rivers, lakes, and oceans.
+The sun is the main source of energy that drives the water cycle. When sunlight heats up water, the water molecules move faster and can turn into vapor. This a process called evaporation. This happens in oceans, lakes, rivers, and even from the land. Plants also release water vapor through their leaves in a process called transpiration. Together, evaporation and transpiration are called evapotranspiration. The term evapotranspiration is commonly used by geologists. Water vapor is invisible to our eyes.
+
+Water plays an important role in shaping the Earth’s surface and what is happening under it. It helps form landscapes. It breaks down rocks. It even affects volcanic activity from deep under the surface. Water changes the land through both physical actions, like erosion, and chemical reactions, like breaking down minerals in rocks.
+
+The dwarf planet Pluto has a surface covered in frozen nitrogen and water ice. Pluto is extremely cold and far from the Sun. Scientists think Pluto might have a liquid ocean deep beneath its icy crust, about 100 kilometers deep. Pluto’s biggest moon, Charon, also has water ice. Beneath the surface, Charon may have had liquid water in the past. Some scientists think ice geysers might still happen on Charon.
+
+Water is the main component of drinks like milk, juice, and wine. Each type of drink also has other things that add flavor or nutrients, things like sugar, fruit, and sometimes alcohol. Water that a person can drink is called "potable water" (or "drinking water"). The water in oceans is salt water, but lakes and rivers usually have unsalted water. Only about 3% of all the water on earth is fresh water. The rest is salt water.
+
+Many places, including cities and deserts, don't have as much water as people want. They build aqueducts to bring water there.
+Though people can survive a few months without food, they can only survive for a day or two without water. A few desert animals can get enough water from their food, but the others must drink.
+Water has no smell, taste, or color.
+Water is also used for recreational purposes, see list of water sports.
+Water is used as both the coolant and the neutron moderator in most nuclear reactors. This may be ordinary water (called light water in the nuclear industry) or heavy water.
+Water is also used for washing a lot of objects. Goods, services and people are transported to other countries in watercrafts on bodies of water.
+Water is used in chemical reactions as a solvent or reactant. Water is also used in fire fighting. Water is also used for cooking.
+
+Water even affects how music sounds. In some electronic or ambient music, water sounds like waves, rain, or dripping are added to create a relaxing background. These sounds are used in meditation music or sleep playlists because they help people feel calm and safe. Music therapists also use water sounds to help people reduce stress or connect with their emotions.

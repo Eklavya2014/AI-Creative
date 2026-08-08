@@ -1,0 +1,14 @@
+Heat
+
+Source: https://simple.wikipedia.org/wiki/Heat
+Text from Simple English Wikipedia, licensed CC BY-SA 4.0.
+
+Heat, or thermal energy, is the sum of the kinetic energy of atoms or molecules. In thermodynamics, heat means energy which is moved between two things when one of them has a higher temperature than the other.
+
+Heat is a form of energy and not a physical substance. Heat has no mass.
+
+The measure of how much heat is needed to cause a change in temperature for a material is the specific heat capacity of the material. If the particles in the material are hard to move, then more energy is needed to make them move quickly, so a lot of heat will cause a small change in temperature. A particle that is easier to move will need less heat for the same change in temperature.
+Unless some work is done, heat moves only from hot things to cold things.
+
+Heat can be measured. That is, the amount of heat given out or taken in can be given a value. The calorie is one of the units of measurement for heat but the joule is also used for all kinds of energy including heat.
+Heat is usually measured with a calorimeter. The energy in a material is allowed to flow into nearby water, which has a known specific heat capacity. The temperature of the water is then measured before and after, and heat can be found using a formula.

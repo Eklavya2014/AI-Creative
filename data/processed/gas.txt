@@ -1,0 +1,13 @@
+Gas
+
+Source: https://simple.wikipedia.org/wiki/Gas Text from Simple English Wikipedia, licensed CC BY-SA 4.0.
+
+This formula helps predict how a gas will act if you change its temperature, pressure, or volume. But it is not perfect. Real gases do not always follow this rule, especially when they are under very high pressure or low temperature. In those cases, the gas particles get closer together and start to interact, which changes how they behave. Scientists use more detailed equations, like the van der Waals equation, to describe real gas behavior more accurately.
+
+In a pure gas, each molecule may be made of an individual atom. It may be elemental, where each molecule is made of more than one of the same atom bound together. It may be compounds where molecules are made of many types of atoms together. An example of a monoatomic gas is neon, an example of an elemental gas is hydrogen and an example of a compound gas is carbon dioxide.
+
+A gas mixture contains a mix of any of the above types. air comprises 78% nitrogen, 21% oxygen, less than 1% argon, around 0.03% carbon dioxide and more other in very small quantities.
+
+Poison gases were used as chemical weapons in WWI.
+
+Pressure is the measure of how much pushing force something is putting on another object. In a gas, this is usually the gas pushing on the container of the object or, if the gas is heavy, something inside the gas. Pressure is measured in pascals. Because of Newton's third law, we can change the pressure of a gas by putting force on the object containing it. For example, squeezing a bottle with air inside pressurises the air inside. When talking about gas, pressure is often related to the container. A lot of gas in a small container would have very high pressure. A small amount of a gas in a big container would have low pressure. Gas can create pressure itself when there is a lot of it. The weight of the gas creates pressure on anything underneath it, including other gas. On a planet, this is called atmospheric pressure.

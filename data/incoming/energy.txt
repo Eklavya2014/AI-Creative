@@ -1,0 +1,25 @@
+Energy
+
+Source: https://simple.wikipedia.org/wiki/Energy
+Text from Simple English Wikipedia, licensed CC BY-SA 4.0.
+
+In physics, energy is a property of matter and space. It can be transferred between objects. It can be converted in its form. It cannot be created or destroyed.
+In economics it may mean the ‘energy industry’, as in fuel or electric power distribution.
+Energy can be used to heat, move or illuminate.
+In everyday use, the word is used to describe someone acting or speaking in a lively and vigorous way.
+Some religions have a view on the energy, e.g. Hinduists believe in Shakti energy.
+
+In physics, energy is a property intrinsic to anything that is able to interact in the universe. The energy of an object is its capability of producing a force that can do work, as well as its capability of transferring heat. When an object does work on another object (changing its momentum), the former’s energy (its capability of doing work) decreases and the latter’s energy increases, by transferring it.
+
+Kinetic energy - energy of an object in motion, which acts as the capacity to undergo change in position over time.
+Potential energy - the potential a stationary object has to cause a force because it has mass, its position relative to other objects, or stresses within itself (elasticity). Motion is also relative.
+Heat - thermal energy which is used to vibrate atoms and molecules.
+Electrical energy - energy that relates to electrical interactions.
+
+Energy is a property that is not created or destroyed, although energy can change in detectable form. This is a rule that is commonly understood as the "conservation law of energy". In respects to this rule, the total amount of energy that exists in an isolated system will always be the same, no matter what changes have been made to it.
+Matter can be created from energy or converted into energy through processes such as nuclear fission or nuclear fusion.
+
+Energy can be measured. The amount of energy a thing has can be given a number.
+As in other kinds of measurements, there are measurement units. The units of measurement for measuring energy are used to make the numbers meaningful.
+The SI unit for both energy and work is the joule (J). It is named after James Prescott Joule. 1 joule is equal to 1 newton-metre. In terms of SI base units, 1 J is equal to 1 kg m2 s−2. It is most often used in science, though particle physics often uses the electronvolt.
+The measurement for electricity most often uses the kilowatt-hour (kW·h). One kW·h is equivalent to 3,600,000 J (3600 kJ or 3.6 MJ).

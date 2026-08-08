@@ -1,0 +1,44 @@
+Eye
+
+Source: https://simple.wikipedia.org/wiki/Eye
+Text from Simple English Wikipedia, licensed CC BY-SA 4.0.
+
+The eye is a round organ for sensing light so organisms can see. It is the first part of the visual system. About 97 percent of animal species have eyes. Image-resolving eyes are present in cnidaria, molluscs, vertebrates, annelids and arthropods.
+In mammals, two kinds of cells, rods and cones, allow sight by sending signals through the optic nerve to the brain.
+Some animals can see light that humans cannot see. They can see ultraviolet or infrared light.
+The lens on the front part of the acts like a camera lens. It can be pulled flatter by muscles inside the eye, or allowed to become rounder. As some people get older, they may not be able to do this perfectly. Many people are born with other small problems or get them later in life. Eyeglasses (or contact lenses) may fix the problem.
+Like different cameras, different eyes have different abilities. They may have higher or lower resolution, the ability to detect small details. They may have different performance in low light; nocturnal animals can see better at night than daytime animals. They may have different ability to distinguish colours.
+
+Cornea: the outermost, transparent layer that protects the iris and pupil.
+Pupil: the black circle in the middle of the eye, through which light passes.
+Iris: the colorful circle of the eye around the pupil. It can be brown, blue, green, etc. Its main function is to regulate the amount of light coming into the eye.
+Sclera: the large, white field around the iris that keeps the eyeball in shape.
+Lens: behind the cornea there is a transparent bioconvex lens of very short focal length.This lens is held in the centre of eye ball with the help of ciliary muscles.
+Retina: has the cells which turn light into nerve impulses.
+Optic nerve: the nerve that connects the eye to the brain. Optical information is taken to the rear of the brain for processing: see cerebral cortex.
+
+Today, ten different types of eyes are known. Most ways of capturing an image have evolved at least once.
+One way to categorize eyes is to look at the number of "chambers". Simple eyes are made of only one concave chamber, perhaps with a lens. Compound eyes have many such chambers with their lenses on a convex surface.
+Eyes also can be grouped according to how the photoreceptor is made. Photoreceptors are either ciliated, or rhabdomic. and some annelids possess both.
+
+Pit eyes are set in a depression in the skin. This reduces the angles at which light can enter. It allows the organism to say where the light is coming from.
+Such eyes can be found in about 85% of phyla. They probably came before the development of more complex eyes. Pit eyes are small. They are made of up to about hundred cells, covering about 100 µm. The directionality can be improved by reducing the size of the opening, and by putting a reflective layer behind the receptor cells.
+
+The pinhole eye is an advanced form of pit eye. It has several bits, most notably a small aperture and deep pit. Sometimes, the aperture can be changed. It is only found in the Nautilus. Without a lens to focus the image, it produces a blurry image. Consequently, nautiloids can not discriminate between objects with a separation of less than 11°. Shrinking the aperture would produce a sharper image, but let in less light.
+
+This eye creates an image that is sharp enough that motion of the eye can cause significant blurring. To minimize the effect of eye motion while the animal moves, most such eyes have stabilizing eye muscles.
+This fast response has led to suggestions that the ocelli of insects are used mainly in flight, because they can be used to detect sudden changes in which way is up (because light, especially UV light which is absorbed by vegetation, usually comes from above).
+
+The eyes of most land-living vertebrates (as well as those of some spiders, and insect larvae) contain a fluid that has a higher refractive index than the air. The cornea is sharply curved and refracts light towards the focus. The lens need not do all of the refracting. This lets the lens adjust the focus more easily, for much higher resolution.
+
+Instead of using a lens it is also possible to have cells inside the eye that act like mirrors. The image can then be reflected to focus at a central point. This design also means that someone looking into such an eye will see the same image as the organism which has them.
+Many small organisms such as rotifers, copeopods and platyhelminthes use such this design, but their eyes are too small to produce usable images. Some larger organisms, such as scallops, also use reflector eyes. The scallop Pecten has up to 100 millimeter-scale reflector eyes fringing the edge of its shell. It detects moving objects as they pass successive lenses.
+
+Compound eyes are common in arthropods, annelids, and some bivalved molluscs.
+
+The evolution of eyes started with simplest light-sensitive patches in unicellular organisms. These eye-spots do nothing but detect if the surroundings are light or dark. Most animals have a biochemical 'clock' inside. These simple eye-spots are used to adjust this daily clock, which is called circadian rhythm. Some snails, for example, see no image (picture) at all, but they sense light, which helps them stay out of bright sunlight.
+Eyes that are a little bit better are shaped like cups, which lets the animal know where the light is coming from.
+More complex eyes give the full sense of vision, including color, motion, and texture. These eyes have a round shape that makes light rays focus on the back part of the eye, called the retina.
+
+Good fliers like flies or honey bees, or prey-catching insects like praying mantis or dragonflies, have specialized zones of ommatidia organized into a fovea area which gives sharp vision. In this zone the eyes are flattened and the facets are larger. The flattening allows more ommatidia to receive light from a spot. This gives a higher resolution.
+The body of Ophiocoma wendtii, a type of brittle star, is covered with ommatidia, turning its whole skin into a compound eye. The same is true of many chitons.

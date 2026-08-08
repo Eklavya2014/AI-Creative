@@ -1,0 +1,15 @@
+Chemistry
+
+Source: https://simple.wikipedia.org/wiki/Chemistry
+Text from Simple English Wikipedia, licensed CC BY-SA 4.0.
+
+In the history of chemistry, classical theories of matter were the early ideas people had about what everything is made of and how it changes. These ideas came from ancient civilizations long before scientists understood atoms like we do today. Even though these early theories did not use experiments like modern chemistry, they helped people start thinking about the nature and structure of matter. These ideas set the stage for many important discoveries later in chemistry.
+
+There are several types of chemistry. Analytical chemistry looks at which chemicals are in things. For example, looking at how much arsenic is in food. Organic chemistry looks at things that have carbon in them. For example, making acetylene. Inorganic chemistry looks at things that do not have carbon in them. One example is making an integrated circuit. Theoretical chemistry tries to explain chemical data with mathematics and computers.
+A large area of chemistry is polymer chemistry. This looks at plastics. One example is making nylon. Because plastics are made of carbon, polymer chemistry is part of organic chemistry. Another area is biochemistry. This looks at the chemistry of living things. An example would be seeing how arsenic poisons people. Biochemistry is also part of organic chemistry. There are many other small branches of chemistry.
+
+Acids and bases are a common type of chemical. Using the simplest definitions, acids add H3O+ ions when in water, and bases add OH− ions when in water. Acids can react with bases: the OH− takes the extra hydrogen from H3O+ to make an extra water molecule, H2O. The other parts of the acid and base make a salt.
+An example would be reacting hydrochloric acid (HCl) and sodium hydroxide (NaOH). Hydrochloric acid releases H+ and Cl- ions in water. The base releases Na+ and OH- ions. The H+ and the OH- react to make water. There is a solution of sodium chloride (NaCl) left. Sodium chloride is a salt.
+This definition of acids and bases, called the Arrhenius acid-base theory, is not used by modern chemists. It is too oversimplified for what really happens in water, and cannot describe anything dissolved in another solvent like ammonia. Instead, chemists use the Brønsted–Lowry acid–base theory and Lewis acid-base theory, which are more complicated but more useful in chemistry. Instead of looking at reactions in water, these theories focus on hydrogen ions and pairs of electrons.
+
+Chemistry is very useful in everyday life and makes up the foundation of many branches of science. Most objects are made by chemists (people who do chemistry). Chemists are constantly working to find new and useful substances. Chemists make new drugs and materials like paints that we use every day.

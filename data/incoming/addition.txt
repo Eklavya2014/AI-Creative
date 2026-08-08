@@ -1,0 +1,20 @@
+Addition
+
+Source: https://simple.wikipedia.org/wiki/Addition
+Text from Simple English Wikipedia, licensed CC BY-SA 4.0.
+
+Not to be confused with building extensions which are also called additions.
+
+In arithmetic, addition is the operation where two or more numbers called "addends" are used to make a new number, which is the "sum" or total that is expressed with the equals sign. The symbol for addition, in infix notation, is the plus sign "+" placed between the operands.
+
+For example, there are objects in two groups (as shown on the right). The objects are various shapes, where one group has 3 of them while the other has 2. When the two groups combine into one, the overall amount (sum) of the shapes become 5.
+
+The animation above demonstrates the addition of seven hundred eighty six and four hundred sixty seven. The problem's digits have been separated into units, tens and hundreds (see Place value).
+
+The distance from Tom's house to Sally's house can be found by adding the distances already measured. The distance from Tom's house to Bob's house, added to the distance from Bob's house to Sally's house, is the same as the distance from Tom's house to Sally's house. That is, 300 m plus 120 m.
+
+Hence Sally's house is 420 m to the east of Tom's house.
+
+Addition is also associative, which means that when three or more numbers are added together, the order of operations does not change the result.
+
+When addition is used together with other operations, the order of operations becomes important. In the standard order of operations, addition is to be computed later than exponentiation, roots, multiplication and division, but has equal importance as subtraction.

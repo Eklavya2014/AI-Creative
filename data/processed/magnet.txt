@@ -1,0 +1,13 @@
+Magnet
+
+Source: https://simple.wikipedia.org/wiki/Magnet Text from Simple English Wikipedia, licensed CC BY-SA 4.0.
+
+Soft magnets (meaning impermanent magnets) are often used in electromagnets some of the magnets are (bar magnet,wand and ball magnet). These increase (often hundreds or thousands of times) the magnetic field of a wire that carries an electrical current and is wrapped around the magnet. The field also increases with the current. Magnetic Materials: Soft Magnets. Soft magnetic materials are those materials that are easily magnetised and demagnetised. Permanent magnets have ferromagnetism. They occur naturally in some rocks, particularly lodestone, but are now commonly manufactured. A magnet's magnetism decreases when it is heated and increases when it is cooled. It has to be heated at around 1,000 degrees Celsius (1,830 °F). Like poles (S-pole and S-pole/N-pole and N-pole) will repel each other while unlike poles (N-pole and S-pole) will attract each other. Magnets are only attracted to special metals. Iron, cobalt and nickel are magnetic. Metals that have iron in them attract magnets well. Steel is one. Metals like brass, copper, zinc and aluminium, silver are not attracted to magnets. Non-magnetic materials such as wood and glass are not attracted to magnets as they do not have magnetic materials in them.
+
+Lanthanum elements can make strong magnets. The spin of their electrons can be aligned, resulting in very strong magnetic fields. So these elements are used for high-strength magnets when their high price is not a concern. The most common types of rare-earth magnets are samarium–cobalt and neodymium–iron–boron (NIB) magnets.
+
+Natural/permanent magnets are not artificial. They are a kind of rock called lodestone or magnetite.
+
+A compass uses the Earth's magnetic field, and points to the North magnetic pole. A north side of the magnet is attracted to the south side of another magnet. However, the north side of the compass points to the north pole, this can only mean that the "north pole" is really the magnetic south, and the "South magnetic pole" is really the magnetic north.
+
+Ancient people discovered magnetism from lodestones (or magnetite) which are naturally magnetized pieces of iron ore. Lodestones, suspended so they could turn, were the first magnetic compasses. The earliest known surviving descriptions of magnets and their properties are from Anatolia, India, and China about 2500 years ago. The properties of lodestones and their affinity for iron were written of by Pliny the Elder in his encyclopedia Naturalis Historia.

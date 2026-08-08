@@ -1,0 +1,9 @@
+Weight
+
+Source: https://simple.wikipedia.org/wiki/Weight Text from Simple English Wikipedia, licensed CC BY-SA 4.0.
+
+The unit of weight in the International System of Units is the newton, which is represented by the symbol N.
+
+A balance style weighing scale is a device that compares the weights of two object in the same gravitational field: it determines whether one object is heavier or lighter than the other.
+
+Since the Earth's attraction decreases as the square of the distance to its center, the weight of an object is slightly smaller at high altitude (e.g., at the top of a mountain) than at sea level, or at the equator than at the poles (because the Earth is slightly bulging). An arbitrary object on Earth is also attracted by all other celestial bodies, such as the Moon, for instance. Hence, its weight will be less with the Moon overhead than with the Moon on the other side of the Earth. Weight is not defined exclusively to Earth: An astronaut weighs 6 times less on the surface of the Moon than on the surface of the Earth.

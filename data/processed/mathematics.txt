@@ -1,0 +1,21 @@
+Mathematics
+
+Source: https://simple.wikipedia.org/wiki/Mathematics Text from Simple English Wikipedia, licensed CC BY-SA 4.0.
+
+Mathematics is the study of numbers, shapes, and patterns and letters. The word comes from the Greek μάθημα (máthema), meaning "science, knowledge, or learning", and is sometimes shortened to math or maths.
+
+Numbers: including how things can be counted. Structure: including how things are organized, but also how they can be or could have been. This subfield is usually called algebra. Place: where things are, and spatial arrangement, including arrangements of spaces themselves. This subfield is usually called geometry. Change: how things become different. This subfield is usually called analysis. Applied math is useful for solving problems in the real world. People working in business, science, engineering, and construction use mathematics.
+
+Mathematics includes the study of numbers and quantities. It is a branch of science that deals with the logic of shape, quantity, and arrangement. Most of the areas listed below are studied in many different fields of mathematics, including set theory and mathematical logic. The study of number theory usually focuses more on the structure and behavior of the integers rather than on the actual foundations of numbers themselves, and so is not listed in this given subsection.
+
+Structural mathematics studies objects' and constructions' shape and integrity. These are areas of algebra and calculus.
+
+Some areas of mathematics study the shapes of things. Most of these areas are part of the study of geometry.
+
+Some areas of mathematics study the way things change. Most of these areas are part of the study of analysis.
+
+Applied math uses symbolic logic to solve problems in areas like engineering and physics.
+
+There is no Nobel Prize in mathematics. Mathematicians can receive the Abel Prize and the Fields Medal for important works. The Clay Mathematics Institute has said it will give one million dollars to anyone who solves one of the Millennium Prize Problems.
+
+There are many tools used to do math or find answers to math problems.

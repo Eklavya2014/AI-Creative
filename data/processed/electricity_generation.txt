@@ -1,0 +1,13 @@
+Electricity generation
+
+Source: https://simple.wikipedia.org/wiki/Electricity_generation Text from Simple English Wikipedia, licensed CC BY-SA 4.0.
+
+Electricity generation is the making of electricity for use by people. Most comes from rotary electrical generators turned by various engines.
+
+Making electricity in one central place became useful when electric power distribution was possible. This required power transformers which could change voltage. Electricity could be sent as alternating current along electric power lines for great distances cheaply. People have been using electric light bulbs, electric motors, and other things that use electricity since the late 19th century. Different sources of energy have been used to run generators, including coal, nuclear, natural gas, hydroelectric, and petroleum power and a small amount from solar energy, tidal harnesses, wind generators, and geothermal sources.
+
+The demand for electricity can be met in two different ways. The main method is to build large centralized projects to generate and transmit the electricity required. Many of these projects have caused unpleasant environmental effects such as air or radiation pollution and the flooding of large areas of land. Distributed generation creates power on a smaller scale at locations on the electricity network. These sites often generate electricity as a byproduct of other industry such as using gas from landfills to power turbines.
+
+Combined cycle gas turbine plants are driven by both steam and gas. They generate power by burning natural gas in a gas turbine and use residual heat to generate additional electricity from steam. These plants offer efficiencies of up to 60%.
+
+Small electricity generators are often powered by reciprocating engines burning diesel fuel, biogas or natural gas. Diesel generators are often used for backup power, usually at low voltages. Biogas is often combusted where it is produced, such as a landfill or wastewater treatment plant, with a reciprocating engine or a microturbine, which is a small gas turbine.

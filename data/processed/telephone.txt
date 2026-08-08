@@ -1,0 +1,11 @@
+Telephone
+
+Source: https://simple.wikipedia.org/wiki/Telephone Text from Simple English Wikipedia, licensed CC BY-SA 4.0.
+
+Alexander Graham Bell was the first person to patent the telephone, in 1876. Early telephones were wired directly to each other and could only talk to the phone that they were connected to. Later, telephone exchanges allowed connecting to other telephones. During the 20th century the machines that made the connections were automated.
+
+There are many different types of telephones. Most countries have a telephone network. The telephones in one place are connected to a telephone exchange. The exchanges are connected together in a world-wide network. In developing countries, cell phones are used as a cheaper and faster way to connect the countryside to the network.
+
+Most telephones have their own number. Today, telephone numbers are about seven to ten digits long. In many countries, part of the telephone number is called the area code. Area codes are used to make sure the numbers are not the same in two different places. Areas have their own area code, and countries have their own country code.
+
+By the end of 2009, there were nearly 6 billion mobile and fixed-line telephone subscribers worldwide. This included 1.26 billion fixed-line subscribers and 4.6 billion mobile subscribers.

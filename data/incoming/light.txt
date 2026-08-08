@@ -1,0 +1,25 @@
+Light
+
+Source: https://simple.wikipedia.org/wiki/Light
+Text from Simple English Wikipedia, licensed CC BY-SA 4.0.
+
+Light is a form of electromagnetic radiation. It is natural agent that stimulates sight and makes things easier to see. Light is the opposite of darkness.
+Light has a wavelength. Some wavelengths can be seen by the human eye. Others cannot. Many animals can see light. They need it to find food, water, and other things.
+Light makes up a part of both the electromagnetic spectrum and radiation given by stars, like the sun. The light that comes from the sun reaches the Earth and makes it bright. This is called daytime.
+Rainbows are a type of light and stars are a type of light too.
+The study of light is known as optics. When light hits an opaque object, it makes a shadow. When light hits a transparent object, it passes through it almost completely without making a significant shadow.
+The main properties of light are intensity, polarization, phase and orbital angular momentum.
+In physics, the term light sometimes means electromagnetic radiation of any wavelength, whether it can be seen or not.
+
+In a vacuum, the speed of light is 299,792,458 meters per second, or about 186,282 miles per second. This means it takes about 8 minutes for light to reach Earth from the Sun.
+Light moves in a straight line. The straight line path is often drawn as a ray that moves in one direction. Ray diagrams are used to illustrate light traveling from one place to another. A beam of light can be thought of as a set of light rays.
+Our eyes react to light. When we see something, we see the light it reflects, or the light it gives off. For example, a lamp gives off light. Everything else in the room the lamp is in reflects the lamp's light. As the viewer, one cannot directly determine where the ray of light came from prior to reflecting off an object. Humans can only see rays of light traveling directly into the eyes.
+Every "color" of light has a different wavelength. The shorter the wavelength, the more energy the light has.Red has the longest and purple has the shortest wavelength. The speed of light does not depend on its energy. Going through translucent objects can slow light down by a very small amount.
+White light is made up of all the many colors of light added together. When white light shines through a prism, it splits up into different colors, becoming a spectrum. The spectrum contains all of the wavelengths of light that we can see. Red light has the longest wavelength, and violet (purple) light has the shortest.
+
+When light is refracted in raindrops, a rainbow is made. The raindrop acts like a prism and refracts the light until we can see the colors of the spectrum.
+
+People think objects "have" a colour. The colour of objects is because the molecules that make up the object absorb certain light waves, leaving the other light waves to bounce off. The human eye sees the wavelengths of all of the light that was not absorbed. This gives the brain the impression that there is a colour.
+Light is very hot if it is centred in one direction (usually on focus). That is why if you point a magnifying glass at an ant, it burns that ant. Centred light can also burn metal due to it being so much overwhelmingly concentrated.
+
+In 2025, media said that researchers had created a "supersolid ... out of light". Supersolids can (sometimes) flow under certain conditions.
